@@ -111,9 +111,12 @@ class DnsScanForegroundService : Service() {
             var completed = 0
             var total = 0
             var pausedForThermal = false
+            var diagnosticsDao: ResolverDao? = null
             try {
                 publishState(true, "0 / 0", "Preparing DNS scan…")
                 val dao = ResolverDatabase.getInstance(applicationContext).resolverDao()
+                diagnosticsDao = dao
+                AppLogger.record(dao, applicationContext, "INFO", "dns-scan", "DNS scan started", stage = "startup", identifier = if (retryUnsuccessful) "retry:$sourceFilter" else sourceFilter)
                 total = dao.countPendingScan(retryUnsuccessful, sourceFilter)
                 if (total == 0) {
                     val emptyMessage = if (retryUnsuccessful) {
@@ -159,6 +162,7 @@ class DnsScanForegroundService : Service() {
                             "$completed / $total",
                             "Scan paused automatically because the device is critically hot. Let it cool, then resume."
                         )
+                        AppLogger.record(dao, applicationContext, "WARN", "dns-scan", "Scan paused because the device reached a critical thermal state", stage = "thermal-pause", identifier = "$completed/$total")
                         break
                     }
 
@@ -220,6 +224,7 @@ class DnsScanForegroundService : Service() {
 
                 if (!pausedForThermal) {
                     publishState(false, "$completed / $total", "Scan complete: $completed DNS entries tested and saved.")
+                    AppLogger.record(dao, applicationContext, "INFO", "DNS scan completed", stage = "complete", identifier = "$completed/$total")
                 }
             } catch (cancelled: CancellationException) {
                 val pauseDetail = if (cancelled.message?.contains("time limit", ignoreCase = true) == true) {
@@ -228,8 +233,12 @@ class DnsScanForegroundService : Service() {
                     "Scan paused. Completed results are saved; resume to continue with the remaining DNS entries."
                 }
                 publishState(false, "$completed / $total", pauseDetail)
+                if (cancelled.message?.contains("time limit", ignoreCase = true) == true) {
+                    diagnosticsDao?.let { AppLogger.record(it, applicationContext, "WARN", "dns-scan", "Scan paused by Android foreground-service time limit", stage = "service-timeout", identifier = "$completed/$total") }
+                }
                 throw cancelled
             } catch (exception: Exception) {
+                diagnosticsDao?.let { AppLogger.record(it, applicationContext, "ERROR", "dns-scan", "DNS scan failed", error = exception, stage = "scan", identifier = "$completed/$total") }
                 publishState(false, "$completed / $total", "Scan stopped: ${exception.message ?: "Unknown error"}. Completed results remain saved; you can retry.")
             } finally {
                 scanJob = null
