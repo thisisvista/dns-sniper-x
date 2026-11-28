@@ -21,6 +21,13 @@ class AppLoggerTest {
         assertTrue(safe.contains("[REDACTED]"))
     }
 
+    @Test fun redactsBearerAndBasicAuthorizationHeaders() {
+        val safe = AppLogger.sanitize("authorization: Bearer super-secret-token\\nAuthorization=Basic dXNlcjpwYXNz")
+        assertFalse(safe.contains("super-secret-token"))
+        assertFalse(safe.contains("dXNlcjpwYXNz"))
+        assertTrue(safe.contains("[REDACTED]"))
+    }
+
     @Test fun preservesOrdinaryDiagnosticText() {
         val safe = AppLogger.sanitize("Socket timeout while connecting to resolver 1.1.1.1")
         assertTrue(safe.contains("Socket timeout"))
