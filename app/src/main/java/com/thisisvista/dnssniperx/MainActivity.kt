@@ -790,6 +790,61 @@ private fun HomeContent(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
         ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("DNS Scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Scan source", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("ALL" to "All DNS", "MANUAL" to "Manual only", "PUBLIC" to "Public only").forEach { (key, label) ->
+                FilterChip(
+                    selected = selectedScanSource == key,
+                    onClick = { selectedScanSource = key },
+                    enabled = !isScanning,
+                    label = { Text(label) }
+                )
+            }
+        }
+        Button(
+            onClick = { onScan(false, selectedScanSource) },
+            enabled = count > 0 && !isCollecting && !isImporting,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (isScanning) "Pause Scan" else if (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true)) "Resume Scan" else "Scan DNS (TCP, UDP)") }
+        if (isScanning || (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true))) {
+            val scanParts = scanProgress.split("/")
+            val scanDone = scanParts.getOrNull(0)?.trim()?.toFloatOrNull() ?: 0f
+            val scanTotal = scanParts.getOrNull(1)?.trim()?.toFloatOrNull() ?: 0f
+            val scanFraction = if (scanTotal > 0f) (scanDone / scanTotal).coerceIn(0f, 1f) else 0f
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { scanFraction },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (isScanning) {
+                Text("Scanning", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                Text("Batch · Scanning DNS: $message", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text("Paused · $scanProgress", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Button(
+            onClick = { onScan(true, selectedScanSource) },
+            enabled = count > 0 && !isScanning && !isCollecting && !isImporting,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Retry unsuccessful / warnings")
+        }
+        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+        }
+        }
+
+        if (selectedTab == "COLLECT") {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Collect DNS Resources", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         ResolverCollector.sources.chunked(2).forEach { sourceRow ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -868,61 +923,6 @@ private fun HomeContent(
             enabled = !isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting,
             visible = selectedTab == "E2E"
         )
-
-        if (selectedTab == "COLLECT") {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-        ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Scan Working DNS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text("Scan source", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf("ALL" to "All DNS", "MANUAL" to "Manual only", "PUBLIC" to "Public only").forEach { (key, label) ->
-                FilterChip(
-                    selected = selectedScanSource == key,
-                    onClick = { selectedScanSource = key },
-                    enabled = !isScanning,
-                    label = { Text(label) }
-                )
-            }
-        }
-        Button(
-            onClick = { onScan(false, selectedScanSource) },
-            enabled = count > 0 && !isCollecting && !isImporting,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text(if (isScanning) "Pause Scan" else if (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true)) "Resume Scan" else "Scan DNS (TCP, UDP)") }
-        if (isScanning || (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true))) {
-            val scanParts = scanProgress.split("/")
-            val scanDone = scanParts.getOrNull(0)?.trim()?.toFloatOrNull() ?: 0f
-            val scanTotal = scanParts.getOrNull(1)?.trim()?.toFloatOrNull() ?: 0f
-            val scanFraction = if (scanTotal > 0f) (scanDone / scanTotal).coerceIn(0f, 1f) else 0f
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { scanFraction },
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (isScanning) {
-                Text("Scanning", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                Text("Batch · Scanning DNS: $message", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                Text("Paused · $scanProgress", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Button(
-            onClick = { onScan(true, selectedScanSource) },
-            enabled = count > 0 && !isScanning && !isCollecting && !isImporting,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Retry unsuccessful / warnings")
-        }
-        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-        }
-        }
-        }
 
         if (selectedTab == "COLLECT") {
         Card(
