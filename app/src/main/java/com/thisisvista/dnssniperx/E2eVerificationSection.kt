@@ -473,7 +473,7 @@ internal fun E2eVerificationSection(
                                 Text(
                                     if (attempt.status == "FULL_PASS" && attempt.httpStatusCode == 204) "PASS" else attempt.status,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (attempt.status == "FULL_PASS" && attempt.httpStatusCode == 204) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (attempt.status == "FULL_PASS" && attempt.httpStatusCode == 204) androidx.compose.ui.graphics.Color(0xFF43C477) else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
