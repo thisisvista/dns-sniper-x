@@ -50,6 +50,7 @@ object AppLogger {
 
     internal fun sanitize(value: String): String {
         var safe = value
+        safe = AUTHORIZATION_SCHEME.replace(safe) { match -> "${match.groupValues[1]}[REDACTED]" }
         safe = SECRET_ASSIGNMENT.replace(safe) { match -> "${match.groupValues[1]}${match.groupValues[2]}[REDACTED]" }
         safe = USER_INFO.replace(safe) { match -> "${match.groupValues[1]}[REDACTED]@" }
         safe = URL_QUERY.replace(safe) { match -> "${match.groupValues[1]}?[REDACTED]" }
@@ -57,6 +58,7 @@ object AppLogger {
     }
 
     private const val MAX_DETAILS_CHARS = 4_000
+    private val AUTHORIZATION_SCHEME = Regex("(?i)(authorization\\s*[:=]\\s*)(?:bearer|basic)\\s+[^\\s,;]+")
     private val SECRET_ASSIGNMENT = Regex("(?i)(password|passwd|token|secret|private[_-]?key|authorization|api[_-]?key)(\\s*[:=]\\s*)([^\\s,;]+)")
     private val USER_INFO = Regex("(https?://)[^/@\\s:]+:[^/@\\s]+@")
     private val URL_QUERY = Regex("(https?://[^\\s?]+)\\?[^\\s]+")
