@@ -515,7 +515,7 @@ interface ResolverDao {
         return insertedCount
     }
 
-    @Query("SELECT * FROM app_logs ORDER BY timestamp DESC, id DESC LIMIT 500")
+    @Query("SELECT * FROM app_logs ORDER BY timestamp DESC, id DESC LIMIT 1000")
     fun observeRecentAppLogs(): Flow<List<AppLogEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
