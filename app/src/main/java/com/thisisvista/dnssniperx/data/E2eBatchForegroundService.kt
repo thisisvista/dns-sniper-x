@@ -98,13 +98,15 @@ class E2eBatchForegroundService : Service() {
     }
 
     private suspend fun runBatch() {
-        val wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:E2eBatch").apply {
-                setReferenceCounted(false)
-                acquire(6 * 60 * 60 * 1000L)
-            }
+        var wakeLock: PowerManager.WakeLock? = null
         var registeredMonitor: ActiveNetworkMonitor? = null
         try {
+            wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:E2eBatch").apply {
+                    setReferenceCounted(false)
+                    acquire(6 * 60 * 60 * 1000L)
+                }
+            batchWakeLock = wakeLock
             val dao = ResolverDatabase.getInstance(applicationContext).resolverDao()
             val historyDao = ResolverDatabase.getInstance(applicationContext).e2eHistoryDao()
             val monitor = ActiveNetworkMonitor(applicationContext)
@@ -268,7 +270,7 @@ class E2eBatchForegroundService : Service() {
                 prefs.getInt("ui_batch_failed", 0), prefs.getInt("ui_batch_skipped", 0))
         } finally {
             registeredMonitor?.stop()
-            if (wakeLock.isHeld) wakeLock.release()
+            wakeLock?.let { if (it.isHeld) it.release() }
             batchWakeLock = null
             heartbeatJob?.cancel()
             heartbeatJob = null
