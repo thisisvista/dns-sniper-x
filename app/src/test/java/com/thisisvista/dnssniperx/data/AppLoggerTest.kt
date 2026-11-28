@@ -22,7 +22,7 @@ class AppLoggerTest {
     }
 
     @Test fun redactsBearerAndBasicAuthorizationHeaders() {
-        val safe = AppLogger.sanitize("authorization: Bearer super-secret-token\\nAuthorization=Basic dXNlcjpwYXNz")
+        val safe = AppLogger.sanitize("authorization: Bearer super-secret-token\nAuthorization=Basic dXNlcjpwYXNz")
         assertFalse(safe.contains("super-secret-token"))
         assertFalse(safe.contains("dXNlcjpwYXNz"))
         assertTrue(safe.contains("[REDACTED]"))
