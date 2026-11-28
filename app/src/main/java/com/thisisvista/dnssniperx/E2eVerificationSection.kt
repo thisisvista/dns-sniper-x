@@ -138,9 +138,20 @@ internal fun E2eVerificationSection(
     ) { uri ->
         if (uri != null) {
             runCatching {
-                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("Could not read the selected TXT file.")
-                require(raw.length <= 1_000_000) { "TXT file is too large (maximum 1 MB)." }
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                    // Enforce the size limit while reading so a huge file cannot be loaded into memory first.
+                    val buffer = CharArray(8_192)
+                    val content = StringBuilder()
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        if (content.length + count > 1_000_000) {
+                            error("TXT file is too large (maximum 1 MB).")
+                        }
+                        content.append(buffer, 0, count)
+                    }
+                    content.toString()
+                } ?: error("Could not read the selected TXT file.")
                 val entries = ResolverListParser.parse(raw).map { it.address }.distinct()
                 require(entries.isNotEmpty()) { "No valid DNS addresses were found in this TXT file." }
                 val name = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
