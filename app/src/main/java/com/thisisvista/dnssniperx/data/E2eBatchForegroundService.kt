@@ -100,6 +100,7 @@ class E2eBatchForegroundService : Service() {
     private suspend fun runBatch() {
         var wakeLock: PowerManager.WakeLock? = null
         var registeredMonitor: ActiveNetworkMonitor? = null
+        var diagnosticsDao: ResolverDao? = null
         try {
             wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:E2eBatch").apply {
@@ -108,6 +109,8 @@ class E2eBatchForegroundService : Service() {
                 }
             batchWakeLock = wakeLock
             val dao = ResolverDatabase.getInstance(applicationContext).resolverDao()
+            diagnosticsDao = dao
+            AppLogger.record(dao, applicationContext, "INFO", "e2e-batch", "E2E verification batch started", stage = "startup")
             val historyDao = ResolverDatabase.getInstance(applicationContext).e2eHistoryDao()
             val monitor = ActiveNetworkMonitor(applicationContext)
             registeredMonitor = monitor
@@ -252,6 +255,7 @@ class E2eBatchForegroundService : Service() {
             val finalDetail = "Finished: ${passed.get()} FULL_PASS · ${failed.get()} failed · ${skipped.get()} previously passed and skipped."
             prefs.edit().remove(sessionStartKey).putBoolean("service_pause_requested", false).apply()
             publish("BATCH_COMPLETED", finalDetail, total, completed.get(), passed.get(), failed.get(), skipped.get())
+            diagnosticsDao?.let { AppLogger.record(it, applicationContext, "INFO", "e2e-batch", "E2E verification batch completed", stage = "complete", identifier = "${passed.get()} pass/${failed.get()} failed/${skipped.get()} skipped") }
         } catch (cancelled: CancellationException) {
             val total = prefs.getInt("ui_batch_total", 0)
             val completed = prefs.getInt("ui_batch_completed", 0)
@@ -262,8 +266,12 @@ class E2eBatchForegroundService : Service() {
             }
             publish("BATCH_PAUSED", pauseDetail, total,
                 completed, prefs.getInt("ui_batch_passed", 0), prefs.getInt("ui_batch_failed", 0), prefs.getInt("ui_batch_skipped", 0))
+            if (cancelled.message?.contains("time limit", ignoreCase = true) == true) {
+                diagnosticsDao?.let { AppLogger.record(it, applicationContext, "WARN", "e2e-batch", "E2E batch paused by Android foreground-service time limit", stage = "service-timeout", identifier = "$completed/$total") }
+            }
             throw cancelled
         } catch (failure: Exception) {
+            diagnosticsDao?.let { AppLogger.record(it, applicationContext, "ERROR", "e2e-batch", "E2E verification batch failed", error = failure, stage = "batch", identifier = prefs.getString("profile_id", null)) }
             val detail = failure.message ?: failure.javaClass.simpleName
             publish("BATCH_ERROR", detail, prefs.getInt("ui_batch_total", 0),
                 prefs.getInt("ui_batch_completed", 0), prefs.getInt("ui_batch_passed", 0),
