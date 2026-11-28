@@ -229,8 +229,21 @@ jobs:
             adb wait-for-device
             for attempt in $(seq 1 60); do if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && adb shell cmd package list packages >/dev/null 2>&1; then break; fi; echo "Waiting for Android Package Manager ($attempt/60)…"; sleep 5; done
             adb shell cmd package list packages >/dev/null
+            # Disable Android's package-verifier delay on this disposable CI emulator.
+            adb shell settings put global package_verifier_enable 0 || true
+            adb shell settings put global verifier_verify_adb_installs 0 || true
             sleep 20
-            if ! ./gradlew connectedDebugAndroidTest; then echo "Android instrumentation failed; collecting emulator diagnostics."; adb logcat -d -b all | tail -n 500 || true; exit 1; fi
+            # Retry once for transient emulator/ADB service failures; real test failures remain blocking.
+            for attempt in 1 2; do
+              if ./gradlew connectedDebugAndroidTest; then exit 0; fi
+              echo "Instrumentation attempt ${attempt} failed; checking emulator before retry."
+              adb wait-for-device || true
+              adb shell cmd package list packages >/dev/null 2>&1 || true
+              sleep 15
+            done
+            echo "Android instrumentation failed after retry; collecting emulator diagnostics."
+            adb logcat -d -b all | tail -n 500 || true
+            exit 1
       - name: Upload Android instrumentation and E2E reports
         if: always()
         uses: actions/upload-artifact@v4
