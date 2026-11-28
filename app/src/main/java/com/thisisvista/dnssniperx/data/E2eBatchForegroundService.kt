@@ -103,10 +103,12 @@ class E2eBatchForegroundService : Service() {
                 setReferenceCounted(false)
                 acquire(6 * 60 * 60 * 1000L)
             }
-        val dao = ResolverDatabase.getInstance(applicationContext).resolverDao()
-        val historyDao = ResolverDatabase.getInstance(applicationContext).e2eHistoryDao()
-        val monitor = ActiveNetworkMonitor(applicationContext)
+        var registeredMonitor: ActiveNetworkMonitor? = null
         try {
+            val dao = ResolverDatabase.getInstance(applicationContext).resolverDao()
+            val historyDao = ResolverDatabase.getInstance(applicationContext).e2eHistoryDao()
+            val monitor = ActiveNetworkMonitor(applicationContext)
+            registeredMonitor = monitor
             val profile = TunnelProfile(
                 id = prefs.getString("profile_id", "").orEmpty(),
                 name = prefs.getString("profile_name", "DNSTT E2E profile").orEmpty(),
@@ -265,7 +267,7 @@ class E2eBatchForegroundService : Service() {
                 prefs.getInt("ui_batch_completed", 0), prefs.getInt("ui_batch_passed", 0),
                 prefs.getInt("ui_batch_failed", 0), prefs.getInt("ui_batch_skipped", 0))
         } finally {
-            monitor.stop()
+            registeredMonitor?.stop()
             if (wakeLock.isHeld) wakeLock.release()
             batchWakeLock = null
             heartbeatJob?.cancel()
