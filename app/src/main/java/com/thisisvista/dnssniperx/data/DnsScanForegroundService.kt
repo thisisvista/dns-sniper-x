@@ -222,7 +222,12 @@ class DnsScanForegroundService : Service() {
                     publishState(false, "$completed / $total", "Scan complete: $completed DNS entries tested and saved.")
                 }
             } catch (cancelled: CancellationException) {
-                publishState(false, "$completed / $total", "Scan paused. Completed results are saved; resume to continue with the remaining DNS entries.")
+                val pauseDetail = if (cancelled.message?.contains("time limit", ignoreCase = true) == true) {
+                    "Scan paused by Android's background time limit. Open the app and resume; completed results are saved."
+                } else {
+                    "Scan paused. Completed results are saved; resume to continue with the remaining DNS entries."
+                }
+                publishState(false, "$completed / $total", pauseDetail)
                 throw cancelled
             } catch (exception: Exception) {
                 publishState(false, "$completed / $total", "Scan stopped: ${exception.message ?: "Unknown error"}. Completed results remain saved; you can retry.")
@@ -299,6 +304,22 @@ class DnsScanForegroundService : Service() {
                 Notification.Action.Builder(null, "Pause", stopPendingIntent).build()
             )
             .build()
+    }
+
+    /** Android 15+ limits dataSync foreground services to six hours per 24-hour window. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        if ((fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) != 0) {
+            state.edit()
+                .putBoolean("paused", true)
+                .putBoolean("running", false)
+                .putString("message", "Scan paused by Android's background time limit. Open the app and resume; completed results are saved.")
+                .commit()
+            scanJob?.cancel(CancellationException("Android dataSync foreground-service time limit reached"))
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+        } else {
+            stopSelf(startId)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
