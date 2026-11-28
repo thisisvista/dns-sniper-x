@@ -10,13 +10,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 private val SniperDark = darkColorScheme(
-    primary = Color(0xFFB34CFF),
+    primary = Color(0xFFB58AD9),
     onPrimary = Color(0xFF260B3E),
-    primaryContainer = Color(0xFF321447),
+    primaryContainer = Color(0xFF35263F),
     onPrimaryContainer = Color(0xFFF4E7FF),
-    secondary = Color(0xFFD6B4F4),
+    secondary = Color(0xFFD1BCE2),
     onSecondary = Color(0xFF2C153A),
-    secondaryContainer = Color(0xFF3B214C),
+    secondaryContainer = Color(0xFF3A3044),
     onSecondaryContainer = Color(0xFFF1DEFF),
     tertiary = Color(0xFFE2B9D2),
     onTertiary = Color(0xFF44263B),
@@ -31,18 +31,18 @@ private val SniperDark = darkColorScheme(
     surfaceContainer = Color(0xFF1D1822),
     surfaceContainerHigh = Color(0xFF261F2C),
     surfaceContainerHighest = Color(0xFF302638),
-    outline = Color(0xFF6D5A78),
+    outline = Color(0xFF75677E),
     outlineVariant = Color(0xFF3B3042),
     error = Color(0xFFFF6B78),
     onError = Color(0xFF390009)
 )
 
 private val SniperLight = lightColorScheme(
-    primary = Color(0xFF7652B5),
+    primary = Color(0xFF8067AA),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE9DDFF),
+    primaryContainer = Color(0xFFECE4F5),
     onPrimaryContainer = Color(0xFF260B3E),
-    secondary = Color(0xFF66558A),
+    secondary = Color(0xFF76688C),
     onSecondary = Color.White,
     background = Color(0xFFF5F8FA),
     onBackground = Color(0xFF17212B),
