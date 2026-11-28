@@ -52,6 +52,7 @@ class E2eBatchForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var batchJob: kotlinx.coroutines.Job? = null
     private var heartbeatJob: kotlinx.coroutines.Job? = null
+    private var batchWakeLock: PowerManager.WakeLock? = null
     private val prefs by lazy { getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     private val notifications by lazy { getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager }
 
@@ -250,7 +251,12 @@ class E2eBatchForegroundService : Service() {
         } catch (cancelled: CancellationException) {
             val total = prefs.getInt("ui_batch_total", 0)
             val completed = prefs.getInt("ui_batch_completed", 0)
-            publish("BATCH_PAUSED", "Paused at $completed/$total. Completed results are saved; Resume continues with unfinished DNS entries.", total,
+            val pauseDetail = if (cancelled.message?.contains("time limit", ignoreCase = true) == true) {
+                "Paused by Android's background time limit. Completed results are saved; open the app and tap Resume."
+            } else {
+                "Paused at $completed/$total. Completed results are saved; Resume continues with unfinished DNS entries."
+            }
+            publish("BATCH_PAUSED", pauseDetail, total,
                 completed, prefs.getInt("ui_batch_passed", 0), prefs.getInt("ui_batch_failed", 0), prefs.getInt("ui_batch_skipped", 0))
             throw cancelled
         } catch (failure: Exception) {
@@ -261,6 +267,7 @@ class E2eBatchForegroundService : Service() {
         } finally {
             monitor.stop()
             if (wakeLock.isHeld) wakeLock.release()
+            batchWakeLock = null
             heartbeatJob?.cancel()
             heartbeatJob = null
             batchJob = null
@@ -318,6 +325,25 @@ class E2eBatchForegroundService : Service() {
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Pause", pausePending).build())
             .build()
+    }
+
+    /** Android 15+ limits dataSync foreground services to six hours per 24-hour window. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        if ((fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) != 0) {
+            prefs.edit()
+                .putBoolean("service_pause_requested", true)
+                .putString("ui_batch_status", "BATCH_PAUSED")
+                .putString("ui_batch_detail", "Paused by Android's background time limit. Open the app and tap Resume; completed results are saved.")
+                .commit()
+            batchJob?.cancel(CancellationException("Android dataSync foreground-service time limit reached"))
+            heartbeatJob?.cancel()
+            batchWakeLock?.let { if (it.isHeld) it.release() }
+            batchWakeLock = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+        } else {
+            stopSelf(startId)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
