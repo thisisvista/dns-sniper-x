@@ -55,12 +55,15 @@ class DnsScanForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                state.edit().putString("message", "Stopping scan…").apply()
+                state.edit()
+                    .putBoolean("paused", true)
+                    .putString("message", "Pausing scan…")
+                    .apply()
                 val job = scanJob
                 if (job != null) {
                     job.cancel()
                 } else {
-                    publishState(false, state.getString("progress", "") ?: "", "Scan stopped.")
+                    publishState(false, state.getString("progress", "") ?: "", "Scan paused. Completed results are saved; resume to continue.")
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf(startId)
                 }
@@ -68,11 +71,15 @@ class DnsScanForegroundService : Service() {
             }
 
             ACTION_START -> {
-                val retry = intent.getBooleanExtra(EXTRA_RETRY_UNSUCCESSFUL, false)
-                val filter = intent.getStringExtra(EXTRA_SOURCE_FILTER) ?: "ALL"
+                val resumePrevious = state.getBoolean("paused", false)
+                val retry = if (resumePrevious) state.getBoolean("retry", false)
+                    else intent.getBooleanExtra(EXTRA_RETRY_UNSUCCESSFUL, false)
+                val filter = if (resumePrevious) state.getString("source_filter", "ALL") ?: "ALL"
+                    else intent.getStringExtra(EXTRA_SOURCE_FILTER) ?: "ALL"
                 state.edit()
                     .putBoolean("retry", retry)
                     .putString("source_filter", filter)
+                    .putBoolean("paused", false)
                     .apply()
                 if (scanJob?.isActive != true) {
                     startAsForeground()
@@ -104,9 +111,12 @@ class DnsScanForegroundService : Service() {
             var completed = 0
             var total = 0
             var pausedForThermal = false
+            var diagnosticsDao: ResolverDao? = null
             try {
                 publishState(true, "0 / 0", "Preparing DNS scan…")
                 val dao = ResolverDatabase.getInstance(applicationContext).resolverDao()
+                diagnosticsDao = dao
+                AppLogger.record(dao, applicationContext, "INFO", "dns-scan", "DNS scan started", stage = "startup", identifier = if (retryUnsuccessful) "retry:$sourceFilter" else sourceFilter)
                 total = dao.countPendingScan(retryUnsuccessful, sourceFilter)
                 if (total == 0) {
                     val emptyMessage = if (retryUnsuccessful) {
@@ -146,11 +156,13 @@ class DnsScanForegroundService : Service() {
 
                     if (ScanResourcePolicy.shouldPauseForThermal(thermalStatus)) {
                         pausedForThermal = true
+                        state.edit().putBoolean("paused", true).apply()
                         publishState(
                             false,
                             "$completed / $total",
                             "Scan paused automatically because the device is critically hot. Let it cool, then resume."
                         )
+                        AppLogger.record(dao, applicationContext, "WARN", "dns-scan", "Scan paused because the device reached a critical thermal state", stage = "thermal-pause", identifier = "$completed/$total")
                         break
                     }
 
@@ -212,11 +224,21 @@ class DnsScanForegroundService : Service() {
 
                 if (!pausedForThermal) {
                     publishState(false, "$completed / $total", "Scan complete: $completed DNS entries tested and saved.")
+                    AppLogger.record(dao, applicationContext, "INFO", "dns-scan", "DNS scan completed", stage = "complete", identifier = "$completed/$total")
                 }
             } catch (cancelled: CancellationException) {
-                publishState(false, "$completed / $total", "Scan stopped. Completed results were saved; you can resume the remaining DNS entries.")
+                val pauseDetail = if (cancelled.message?.contains("time limit", ignoreCase = true) == true) {
+                    "Scan paused by Android's background time limit. Open the app and resume; completed results are saved."
+                } else {
+                    "Scan paused. Completed results are saved; resume to continue with the remaining DNS entries."
+                }
+                publishState(false, "$completed / $total", pauseDetail)
+                if (cancelled.message?.contains("time limit", ignoreCase = true) == true) {
+                    diagnosticsDao?.let { AppLogger.record(it, applicationContext, "WARN", "dns-scan", "Scan paused by Android foreground-service time limit", stage = "service-timeout", identifier = "$completed/$total") }
+                }
                 throw cancelled
             } catch (exception: Exception) {
+                diagnosticsDao?.let { AppLogger.record(it, applicationContext, "ERROR", "dns-scan", "DNS scan failed", error = exception, stage = "scan", identifier = "$completed/$total") }
                 publishState(false, "$completed / $total", "Scan stopped: ${exception.message ?: "Unknown error"}. Completed results remain saved; you can retry.")
             } finally {
                 scanJob = null
@@ -288,9 +310,25 @@ class DnsScanForegroundService : Service() {
             .setContentIntent(openPendingIntent)
             .setOngoing(true)
             .addAction(
-                Notification.Action.Builder(null, "Stop", stopPendingIntent).build()
+                Notification.Action.Builder(null, "Pause", stopPendingIntent).build()
             )
             .build()
+    }
+
+    /** Android 15+ limits dataSync foreground services to six hours per 24-hour window. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        if ((fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) != 0) {
+            state.edit()
+                .putBoolean("paused", true)
+                .putBoolean("running", false)
+                .putString("message", "Scan paused by Android's background time limit. Open the app and resume; completed results are saved.")
+                .commit()
+            scanJob?.cancel(CancellationException("Android dataSync foreground-service time limit reached"))
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+        } else {
+            stopSelf(startId)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
