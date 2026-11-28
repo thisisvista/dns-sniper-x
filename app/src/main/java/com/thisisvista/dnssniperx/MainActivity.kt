@@ -863,35 +863,6 @@ private fun HomeContent(
         }
 
         if (selectedTab == "COLLECT") {
-        Text("DNS network scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text("Checks saved DNS over UDP and TCP in small batches. Progress is saved so you can resume.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Scan source", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text("Choose which untested entries to scan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf("ALL" to "All DNS", "MANUAL" to "Manual only", "PUBLIC" to "Public only").forEach { (key, label) ->
-                FilterChip(
-                    selected = selectedScanSource == key,
-                    onClick = { selectedScanSource = key },
-                    enabled = !isScanning,
-                    label = { Text(label) }
-                )
-            }
-        }
-        Button(
-            onClick = { onScan(true, selectedScanSource) },
-            enabled = count > 0 && !isScanning && !isCollecting && !isImporting,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Retry unsuccessful / warnings")
-        }
-        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-
-        }
-
-        if (selectedTab == "COLLECT") {
         Text("Manual DNS workspace", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Choose a TXT file or paste DNS addresses, scan only manual entries, and export results here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("TXT import is streamed in small batches and saved to the local library. Scan results update these saved entries and remain on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -944,6 +915,35 @@ private fun HomeContent(
             }
             if (manualResolverCount > manualResolvers.size) Text("Showing ${manualResolvers.size} of $manualResolverCount manual entries. Full list is in Results.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+
+        }
+
+        if (selectedTab == "COLLECT") {
+        Text("DNS network scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Checks saved DNS over UDP and TCP in small batches. Progress is saved so you can resume.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Scan source", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Choose which untested entries to scan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("ALL" to "All DNS", "MANUAL" to "Manual only", "PUBLIC" to "Public only").forEach { (key, label) ->
+                FilterChip(
+                    selected = selectedScanSource == key,
+                    onClick = { selectedScanSource = key },
+                    enabled = !isScanning,
+                    label = { Text(label) }
+                )
+            }
+        }
+        Button(
+            onClick = { onScan(true, selectedScanSource) },
+            enabled = count > 0 && !isScanning && !isCollecting && !isImporting,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Retry unsuccessful / warnings")
+        }
+        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
 
         }
 
