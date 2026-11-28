@@ -224,7 +224,7 @@ class DnsScanForegroundService : Service() {
 
                 if (!pausedForThermal) {
                     publishState(false, "$completed / $total", "Scan complete: $completed DNS entries tested and saved.")
-                    AppLogger.record(dao, applicationContext, "INFO", "DNS scan completed", stage = "complete", identifier = "$completed/$total")
+                    AppLogger.record(dao, applicationContext, "INFO", "dns-scan", "DNS scan completed", stage = "complete", identifier = "$completed/$total")
                 }
             } catch (cancelled: CancellationException) {
                 val pauseDetail = if (cancelled.message?.contains("time limit", ignoreCase = true) == true) {
