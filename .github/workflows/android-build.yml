@@ -224,7 +224,9 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data
           emulator-boot-timeout: 1800
           disable-linux-hw-accel: true
-          disable-animations: true
+          # The runner action's animation toggle intermittently crashes Android Settings over TCG/ADB.
+          # Keep it off; the test suite does not depend on animation timing.
+          disable-animations: false
           script: |
             adb wait-for-device
             for attempt in $(seq 1 60); do if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && adb shell cmd package list packages >/dev/null 2>&1; then break; fi; echo "Waiting for Android Package Manager ($attempt/60)…"; sleep 5; done
