@@ -234,17 +234,7 @@ jobs:
             adb shell settings put global verifier_verify_adb_installs 0 || true
             sleep 20
             # Retry once for transient emulator/ADB service failures; real test failures remain blocking.
-            ./gradlew connectedDebugAndroidTest || {
-              echo "Instrumentation attempt 1 failed; checking emulator before retry."
-              adb wait-for-device || true
-              adb shell cmd package list packages >/dev/null 2>&1 || true
-              sleep 15
-              ./gradlew connectedDebugAndroidTest || {
-                echo "Android instrumentation failed after retry; collecting emulator diagnostics."
-                adb logcat -d -b all | tail -n 500 || true
-                exit 1
-              }
-            }
+            if ./gradlew connectedDebugAndroidTest; then :; else echo "Instrumentation attempt 1 failed; checking emulator before retry."; adb wait-for-device || true; adb shell cmd package list packages >/dev/null 2>&1 || true; sleep 15; if ./gradlew connectedDebugAndroidTest; then :; else echo "Android instrumentation failed after retry; collecting emulator diagnostics."; adb logcat -d -b all | tail -n 500 || true; exit 1; fi; fi
       - name: Upload Android instrumentation and E2E reports
         if: always()
         uses: actions/upload-artifact@v4
