@@ -117,7 +117,8 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
     var pendingExportMode by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("Your DNS library is stored on this device.") }
     var isCollecting by rememberSaveable { mutableStateOf(false) }
-    var isProviderDiscovering by rememberSaveable { mutableStateOf(false) }
+    // Runtime-only state: after process recreation, a dead coroutine must not leave the button disabled.
+    var isProviderDiscovering by androidx.compose.runtime.remember { mutableStateOf(false) }
     var providerDiscoveryStatus by rememberSaveable { mutableStateOf("Not started") }
     var providerDiscoveryCanContinue by rememberSaveable { mutableStateOf(false) }
     var selectedSourceIds by rememberSaveable { mutableStateOf(ResolverCollector.sources.map { it.id }) }
