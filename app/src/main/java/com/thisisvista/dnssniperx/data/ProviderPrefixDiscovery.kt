@@ -44,11 +44,14 @@ object ProviderPrefixDiscovery {
 
     suspend fun fetchProviderPrefixes(
         iranRanges: List<IranPrefixDiscovery.Ipv4Range>,
-        providerIds: Set<String> = asnSeeds.mapTo(linkedSetOf()) { it.providerId }
+        providerIds: Set<String> = asnSeeds.mapTo(linkedSetOf()) { it.providerId },
+        onProgress: suspend (String) -> Unit = {}
     ): Map<String, List<ProviderPrefix>> = withContext(Dispatchers.IO) {
         require(providerIds.all { id -> asnSeeds.any { it.providerId == id } }) { "Unknown provider ID" }
         val result = linkedMapOf<String, List<ProviderPrefix>>()
-        asnSeeds.filter { it.providerId in providerIds }.forEach { seed ->
+        val selectedSeeds = asnSeeds.filter { it.providerId in providerIds }
+        selectedSeeds.forEachIndexed { index, seed ->
+            onProgress("Fetching ${seed.displayName} prefixes (${index + 1}/${selectedSeeds.size}) from RIPEstat…")
             val url = URL("https://$RIPESTAT_HOST/data/announced-prefixes/data.json?resource=AS${seed.asn}&min_peers_seeing=10")
             val connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -89,6 +92,7 @@ object ProviderPrefixDiscovery {
                     require(mapped.size <= 20_000) { "Provider prefix count exceeded safety limit" }
                 }
                 result[seed.providerId] = mapped.values.toList()
+                onProgress("${seed.displayName}: ${mapped.size} Iranian prefixes found (${index + 1}/${selectedSeeds.size} providers).")
             } finally {
                 connection.disconnect()
             }
