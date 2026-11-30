@@ -51,6 +51,13 @@ android {
                 "proguard-rules.pro"
             )
         }
+        create("prototype") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".prototype"
+            versionNameSuffix = "-prototype"
+            resValue("string", "app_name", "DNS SniperX Prototype")
+            matchingFallbacks += listOf("debug")
+        }
     }
 
     compileOptions {
