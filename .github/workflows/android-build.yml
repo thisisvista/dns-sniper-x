@@ -93,6 +93,16 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Build experimental prototype APK
+        run: ./gradlew assemblePrototype
+
+      - name: Upload experimental prototype APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: dns-sniperx-network-discovery-prototype
+          path: app/build/outputs/apk/prototype/app-prototype.apk
+          if-no-files-found: error
+          retention-days: 14
 
       # Sign release APKs only when repository signing secrets are configured.
       # Pull requests without secrets continue to produce an unsigned test build.
