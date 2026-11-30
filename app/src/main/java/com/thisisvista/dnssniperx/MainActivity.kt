@@ -117,6 +117,9 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
     var pendingExportMode by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("Your DNS library is stored on this device.") }
     var isCollecting by rememberSaveable { mutableStateOf(false) }
+    var isProviderDiscovering by rememberSaveable { mutableStateOf(false) }
+    var providerDiscoveryStatus by rememberSaveable { mutableStateOf("Not started") }
+    var providerDiscoveryCanContinue by rememberSaveable { mutableStateOf(false) }
     var selectedSourceIds by rememberSaveable { mutableStateOf(ResolverCollector.sources.map { it.id }) }
     var isImporting by rememberSaveable { mutableStateOf(false) }
     var importProgress by rememberSaveable { mutableStateOf("") }
@@ -331,6 +334,37 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
             onImportTextChange = { importText = it },
             message = message,
             isCollecting = isCollecting,
+            isProviderDiscovering = isProviderDiscovering,
+            providerDiscoveryStatus = providerDiscoveryStatus,
+            providerDiscoveryCanContinue = providerDiscoveryCanContinue,
+            onProviderDiscovery = { providerIds ->
+                if (!isProviderDiscovering && !isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting) {
+                    scope.launch {
+                        isProviderDiscovering = true
+                        providerDiscoveryStatus = "Fetching provider allocation and announced-prefix data…"
+                        message = "Network Discovery is running. Existing DNS entries and scan history are not modified."
+                        try {
+                            val discovery = withContext(Dispatchers.IO) {
+                                ProviderDiscoveryCoordinator(dao).discoverNextBatch(providerIds, IranPrefixDiscovery.DEFAULT_BATCH_SIZE)
+                            }
+                            providerDiscoveryCanContinue = !discovery.complete
+                            providerDiscoveryStatus = "Saved ${discovery.newlySaved} new candidates · ${discovery.nextOffset}/${discovery.totalCandidates} sampled · ${discovery.providerCount} provider(s). " +
+                                if (discovery.complete) "Discovery complete." else "More candidates are available; tap Continue Discovery to fetch the next batch."
+                            message = "Network Discovery batch completed. ${providerDiscoveryStatus}"
+                            resolverRefreshToken++
+                        } catch (cancelled: CancellationException) {
+                            providerDiscoveryStatus = "Discovery cancelled. Completed batches remain saved."
+                            throw cancelled
+                        } catch (exception: Exception) {
+                            AppLogger.record(dao, context, "WARN", "provider-discovery", "Provider ASN candidate discovery failed", exception, stage = "discover")
+                            providerDiscoveryStatus = "Discovery failed or unavailable: ${exception.message?.take(140) ?: "Unknown error"}"
+                            message = providerDiscoveryStatus
+                        } finally {
+                            isProviderDiscovering = false
+                        }
+                    }
+                }
+            },
             selectedSourceIds = selectedSourceIds,
             onSourceSelectionChange = { selectedSourceIds = it },
             onResetCollectionProgress = {
@@ -460,28 +494,6 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                                     termsNote = null
                                 )
                             })
-                            // Keep the Fetch action responsive: provider-range discovery is
-                            // supplemental and must never delay re-enabling the main controls.
-                            scope.launch(Dispatchers.IO) {
-                                val discoveryReport = try {
-                                    val discovery = ProviderDiscoveryCoordinator(dao).discoverNextBatch(
-                                        providerIds = ProviderPrefixDiscovery.asnSeeds.mapTo(linkedSetOf()) { it.providerId },
-                                        batchSize = IranPrefixDiscovery.DEFAULT_BATCH_SIZE
-                                    )
-                                    "Provider discovery: saved ${discovery.newlySaved} candidates; ${discovery.nextOffset}/${discovery.totalCandidates} sampled." +
-                                        if (discovery.complete) " Discovery complete." else " More candidates can be discovered on a later Fetch."
-                                } catch (exception: Exception) {
-                                    AppLogger.record(
-                                        dao, context, "WARN", "provider-discovery",
-                                        "Provider ASN candidate discovery failed", exception,
-                                        stage = "discover"
-                                    )
-                                    "Provider discovery postponed: ${exception.message?.take(120) ?: "temporarily unavailable"}."
-                                }
-                                withContext(Dispatchers.Main) {
-                                    message = message + "\\n" + discoveryReport
-                                }
-                            }
                             val failures = summary.results.filter { it.error != null }
                             val sourceReport = summary.results.joinToString { result ->
                                 if (result.error == null) "${result.source}: ${result.found}" else "${result.source}: unavailable"
@@ -598,6 +610,10 @@ private fun HomeContent(
     onImportTextChange: (String) -> Unit,
     message: String,
     isCollecting: Boolean,
+    isProviderDiscovering: Boolean,
+    providerDiscoveryStatus: String,
+    providerDiscoveryCanContinue: Boolean,
+    onProviderDiscovery: (Set<String>) -> Unit,
     selectedSourceIds: List<String>,
     onSourceSelectionChange: (List<String>) -> Unit,
     onResetCollectionProgress: () -> Unit,
@@ -627,6 +643,7 @@ private fun HomeContent(
     var showResetCollectionConfirmation by rememberSaveable { mutableStateOf(false) }
     var collectionStartCount by rememberSaveable { mutableStateOf(count) }
     var hasCollectedInSession by rememberSaveable { mutableStateOf(false) }
+    var selectedDiscoveryProviders by rememberSaveable { mutableStateOf(ProviderPrefixDiscovery.asnSeeds.map { it.providerId }) }
     var selectedFilter by rememberSaveable { mutableStateOf("ALL") }
     var selectedScanSource by rememberSaveable { mutableStateOf("ALL") }
     var selectedNetworkType by rememberSaveable { mutableStateOf("ALL") }
