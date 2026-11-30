@@ -21,7 +21,7 @@ class ProviderDiscoveryPipeline {
         onProgress: suspend (String) -> Unit = {}
     ): Snapshot {
         onProgress("Downloading the Iranian IP allocation registry from RIPE…")
-        val iranRanges = IranPrefixRegistryClient.fetchIranRanges()
+        val iranRanges = IranPrefixRegistryClient.fetchIranRanges(onProgress)
         onProgress("Loaded ${iranRanges.size} Iranian allocation ranges. Looking up selected providers…")
         val prefixesByProvider = ProviderPrefixDiscovery.fetchProviderPrefixes(iranRanges, providerIds, onProgress)
         val prefixes = prefixesByProvider.values.flatten()
