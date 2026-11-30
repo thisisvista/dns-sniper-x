@@ -341,11 +341,17 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                 if (!isProviderDiscovering && !isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting) {
                     scope.launch {
                         isProviderDiscovering = true
-                        providerDiscoveryStatus = "Fetching provider allocation and announced-prefix data…"
+                        providerDiscoveryStatus = "Starting Network Discovery…"
                         message = "Network Discovery is running. Existing DNS entries and scan history are not modified."
                         try {
                             val discovery = withContext(Dispatchers.IO) {
-                                ProviderDiscoveryCoordinator(dao).discoverNextBatch(providerIds, IranPrefixDiscovery.DEFAULT_BATCH_SIZE)
+                                ProviderDiscoveryCoordinator(dao).discoverNextBatch(
+                                    providerIds,
+                                    IranPrefixDiscovery.DEFAULT_BATCH_SIZE,
+                                    onProgress = { stage ->
+                                        withContext(Dispatchers.Main) { providerDiscoveryStatus = stage }
+                                    }
+                                )
                             }
                             providerDiscoveryCanContinue = !discovery.complete
                             providerDiscoveryStatus = "Saved ${discovery.newlySaved} new candidates · ${discovery.nextOffset}/${discovery.totalCandidates} sampled · ${discovery.providerCount} provider(s). " +
