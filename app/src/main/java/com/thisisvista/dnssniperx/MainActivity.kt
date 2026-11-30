@@ -368,7 +368,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
             selectedSourceIds = selectedSourceIds,
             onSourceSelectionChange = { selectedSourceIds = it },
             onResetCollectionProgress = {
-                if (!isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting) {
+                if (!isCollecting && !isProviderDiscovering && !isImporting && !isScanning && !isDohTesting && !isDotTesting) {
                     scope.launch {
                         try {
                             ProviderDiscoveryCoordinator(dao).resetAll()
@@ -390,7 +390,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
             isDotTesting = isDotTesting,
             dotResults = dotResults,
             onTestDot = {
-                if (!isDotTesting && !isDohTesting && !isCollecting && !isImporting && !isScanning) {
+                if (!isDotTesting && !isDohTesting && !isCollecting && !isProviderDiscovering && !isImporting && !isScanning) {
                     scope.launch {
                         isDotTesting = true
                         dotResults = emptyList()
@@ -410,7 +410,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                 }
             },
             onTestDoh = {
-                if (!isDohTesting && !isDotTesting && !isCollecting && !isImporting && !isScanning) {
+                if (!isDohTesting && !isDotTesting && !isCollecting && !isProviderDiscovering && !isImporting && !isScanning) {
                     scope.launch {
                         isDohTesting = true
                         dohResults = emptyList()
@@ -468,7 +468,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                 }
             },
             onCollect = { sourceIds ->
-                if (!isCollecting && !isImporting) {
+                if (!isCollecting && !isProviderDiscovering && !isImporting && !isScanning) {
                     scope.launch {
                         isCollecting = true
                         message = "Streaming public resolver lists in small batches…"
@@ -854,7 +854,7 @@ private fun HomeContent(
         }
         OutlinedButton(
             onClick = { showResetCollectionConfirmation = true },
-            enabled = !isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting,
+            enabled = !isCollecting && !isProviderDiscovering && !isImporting && !isScanning && !isDohTesting && !isDotTesting,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Reset collection progress (keep saved DNS)") }
         if (showResetCollectionConfirmation) {
@@ -882,7 +882,7 @@ private fun HomeContent(
             resolverDao = dao,
             historyDao = e2eHistoryDao,
             network = activeNetwork,
-            enabled = !isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting,
+            enabled = !isCollecting && !isProviderDiscovering && !isImporting && !isScanning && !isDohTesting && !isDotTesting,
             visible = selectedTab == "E2E"
         )
 
@@ -960,7 +960,7 @@ private fun HomeContent(
         }
         Button(
             onClick = { onScan(false, selectedScanSource) },
-            enabled = count > 0 && !isCollecting && !isImporting,
+            enabled = count > 0 && !isCollecting && !isProviderDiscovering && !isImporting,
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (isScanning) "Pause Scan" else if (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true)) "Resume Scan" else "Scan DNS (TCP, UDP)") }
         if (isScanning || (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true))) {
@@ -981,7 +981,7 @@ private fun HomeContent(
         }
         Button(
             onClick = { onScan(true, selectedScanSource) },
-            enabled = count > 0 && !isScanning && !isCollecting && !isImporting,
+            enabled = count > 0 && !isScanning && !isCollecting && !isProviderDiscovering && !isImporting,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Retry unsuccessful / warnings")
@@ -999,7 +999,7 @@ private fun HomeContent(
         ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Manual DNS Scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Button(onClick = onImportFile, enabled = !isScanning && !isCollecting && !isImporting, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = onImportFile, enabled = !isScanning && !isCollecting && !isProviderDiscovering && !isImporting, modifier = Modifier.fillMaxWidth()) {
             Text(if (isImporting) "Importing TXT…" else "Import TXT from device")
         }
         if (importedFileName.isNotBlank()) Text("Selected file: $importedFileName", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -1030,8 +1030,8 @@ private fun HomeContent(
             Text(if (isScanning) "Scanning · $scanProgress" else "Paused · $scanProgress", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
         Text("Export actions include all saved working DNS, not only manual entries.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedButton(onClick = onExportHealthy, enabled = !isScanning && !isCollecting && !isImporting, modifier = Modifier.fillMaxWidth()) { Text("Export working DNS as TXT") }
-        OutlinedButton(onClick = onExportSlipNet, enabled = !isScanning && !isCollecting && !isImporting, modifier = Modifier.fillMaxWidth()) { Text("Export SlipNet-compatible DNS") }
+        OutlinedButton(onClick = onExportHealthy, enabled = !isScanning && !isCollecting && !isProviderDiscovering && !isImporting, modifier = Modifier.fillMaxWidth()) { Text("Export working DNS as TXT") }
+        OutlinedButton(onClick = onExportSlipNet, enabled = !isScanning && !isCollecting && !isProviderDiscovering && !isImporting, modifier = Modifier.fillMaxWidth()) { Text("Export SlipNet-compatible DNS") }
         OutlinedButton(
             onClick = { onScan(true, "MANUAL") },
             enabled = manualResolverCount > 0 && !isScanning && !isCollecting && !isImporting,
@@ -1064,10 +1064,10 @@ private fun HomeContent(
             label = { Text("Search DNS address, port, or source") },
             placeholder = { Text("Example: 1.2.3.4 or iran-public") }
         )
-        Button(onClick = onExportHealthy, enabled = !isScanning && !isCollecting && !isImporting, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = onExportHealthy, enabled = !isScanning && !isCollecting && !isProviderDiscovering && !isImporting, modifier = Modifier.fillMaxWidth()) {
             Text("Export working DNS as TXT")
         }
-        OutlinedButton(onClick = onExportSlipNet, enabled = !isScanning && !isCollecting && !isImporting, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = onExportSlipNet, enabled = !isScanning && !isCollecting && !isProviderDiscovering && !isImporting, modifier = Modifier.fillMaxWidth()) {
             Text("Export for SlipNet scanner (IPv4)")
         }
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
