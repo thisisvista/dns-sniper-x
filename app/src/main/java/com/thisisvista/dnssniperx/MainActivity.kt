@@ -892,6 +892,56 @@ private fun HomeContent(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
         ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Network Discovery", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    FilterChip(selected = true, onClick = {}, enabled = false, label = { Text("Experimental") })
+                }
+                Text("Generate new DNS candidates from Iranian provider-announced IP prefixes. These are candidates only — discovery does not prove that an address runs DNS or belongs to the retail ISP.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Active network: ${activeNetwork.providerName ?: activeNetwork.operatorName ?: activeNetwork.transport.name}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                Text("Choose providers to discover", style = MaterialTheme.typography.labelLarge)
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProviderPrefixDiscovery.asnSeeds.forEach { provider ->
+                        FilterChip(
+                            selected = provider.providerId in selectedDiscoveryProviders,
+                            onClick = {
+                                selectedDiscoveryProviders = if (provider.providerId in selectedDiscoveryProviders) {
+                                    selectedDiscoveryProviders - provider.providerId
+                                } else {
+                                    selectedDiscoveryProviders + provider.providerId
+                                }
+                            },
+                            enabled = !isProviderDiscovering,
+                            label = { Text(provider.displayName) }
+                        )
+                    }
+                }
+                Button(
+                    onClick = { onProviderDiscovery(selectedDiscoveryProviders.toSet()) },
+                    enabled = selectedDiscoveryProviders.isNotEmpty() && !isProviderDiscovering && !isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isProviderDiscovering) {
+                        CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
+                        Text("  Discovering…")
+                    } else {
+                        Text(if (providerDiscoveryCanContinue) "Continue Discovery" else "Start Discovery")
+                    }
+                }
+                if (providerDiscoveryStatus != "Not started") {
+                    Text(providerDiscoveryStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                Text("Discovery runs only when you press the button. It processes one bounded batch (up to 500 candidates) and saves progress for the next run. Existing DNS records and scan results are preserved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        }
+
+        if (selectedTab == "COLLECT") {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("DNS Scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Scan source", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
