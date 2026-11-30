@@ -16,10 +16,16 @@ class ProviderDiscoveryPipeline {
         val batch: ProviderPrefixDiscovery.Batch
     )
 
-    suspend fun fetchSnapshot(providerIds: Set<String>): Snapshot {
+    suspend fun fetchSnapshot(
+        providerIds: Set<String>,
+        onProgress: suspend (String) -> Unit = {}
+    ): Snapshot {
+        onProgress("Downloading the Iranian IP allocation registry from RIPE…")
         val iranRanges = IranPrefixRegistryClient.fetchIranRanges()
-        val prefixesByProvider = ProviderPrefixDiscovery.fetchProviderPrefixes(iranRanges, providerIds)
+        onProgress("Loaded ${iranRanges.size} Iranian allocation ranges. Looking up selected providers…")
+        val prefixesByProvider = ProviderPrefixDiscovery.fetchProviderPrefixes(iranRanges, providerIds, onProgress)
         val prefixes = prefixesByProvider.values.flatten()
+        onProgress("Prepared ${prefixes.size} provider prefixes. Building the next candidate batch…")
         require(prefixes.size <= MAX_CACHED_PREFIXES) { "Provider prefix snapshot exceeds safety limit" }
         return Snapshot(iranAllocationRanges = iranRanges.size, prefixes = prefixes)
     }
