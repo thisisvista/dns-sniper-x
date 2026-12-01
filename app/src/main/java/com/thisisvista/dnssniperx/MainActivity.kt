@@ -849,8 +849,7 @@ private fun HomeContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             if (isCollecting) {
-                CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
-                Text("  Fetching · ${maxOf(0, count - collectionStartCount)}")
+                Text("Fetching · ${maxOf(0, count - collectionStartCount)}")
             } else Text("Collect Public DNS lists")
         }
         if (isCollecting || hasCollectedInSession) {
