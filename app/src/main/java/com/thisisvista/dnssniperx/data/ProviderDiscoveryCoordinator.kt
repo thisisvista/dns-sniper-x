@@ -36,6 +36,8 @@ class ProviderDiscoveryCoordinator(
         }
 
         val now = System.currentTimeMillis()
+        val runId = previous?.runId ?: java.util.UUID.randomUUID().toString()
+        val runStartedAt = previous?.runStartedAt ?: now
         val cachedSnapshot = previous?.prefixSnapshotJson?.takeIf {
             previous.snapshotFetchedAt != null &&
                 (previous.nextOffset > 0L || now - previous.snapshotFetchedAt in 0..SNAPSHOT_TTL_MS)
@@ -58,10 +60,18 @@ class ProviderDiscoveryCoordinator(
             updatedAt = now,
             prefixSnapshotJson = pipeline.encodeSnapshot(snapshot),
             snapshotFetchedAt = if (cachedSnapshot != null) previous?.snapshotFetchedAt else now,
-            iranAllocationRanges = snapshot.iranAllocationRanges
+            iranAllocationRanges = snapshot.iranAllocationRanges,
+            runId = runId,
+            runStartedAt = runStartedAt
         )
         onProgress("Saving ${result.batch.candidates.size} discovered candidates to the local DNS library…")
-        val inserted = ProviderPrefixCandidateStore(dao).persist(result.batch, state)
+        val inserted = ProviderPrefixCandidateStore(dao).persist(
+            batch = result.batch,
+            state = state,
+            runId = runId,
+            providerIds = normalizedIds,
+            runStartedAt = runStartedAt
+        )
         return Summary(selectionKey, normalizedIds.size, result.iranAllocationRanges,
             result.providerPrefixes, result.batch.candidates.size, inserted,
             result.batch.nextOffset, result.batch.totalCandidates, result.batch.complete)
