@@ -424,9 +424,15 @@ interface ResolverDao {
                     'iran-public-dns-directory',
                     'public-dns-info',
                     'trickest-resolvers',
-                    'global-public-dns-directory',
-                    'provider-asn-prefix-sample'
+                    'global-public-dns-directory'
                 )
+                OR additionalSources LIKE '%iran-public-dns-directory%'
+                OR additionalSources LIKE '%public-dns-info%'
+                OR additionalSources LIKE '%trickest-resolvers%'
+                OR additionalSources LIKE '%global-public-dns-directory%'
+            ))
+            OR (:sourceFilter = 'DISCOVERY' AND (
+                source = 'provider-asn-prefix-sample'
                 OR additionalSources LIKE '%provider-asn-prefix-sample%'
             ))
           )
@@ -454,9 +460,15 @@ interface ResolverDao {
                     'iran-public-dns-directory',
                     'public-dns-info',
                     'trickest-resolvers',
-                    'global-public-dns-directory',
-                    'provider-asn-prefix-sample'
+                    'global-public-dns-directory'
                 )
+                OR additionalSources LIKE '%iran-public-dns-directory%'
+                OR additionalSources LIKE '%public-dns-info%'
+                OR additionalSources LIKE '%trickest-resolvers%'
+                OR additionalSources LIKE '%global-public-dns-directory%'
+            ))
+            OR (:sourceFilter = 'DISCOVERY' AND (
+                source = 'provider-asn-prefix-sample'
                 OR additionalSources LIKE '%provider-asn-prefix-sample%'
             ))
           )
