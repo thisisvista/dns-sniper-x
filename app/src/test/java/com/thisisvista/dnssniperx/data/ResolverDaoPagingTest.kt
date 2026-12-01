@@ -158,28 +158,33 @@ class ResolverDaoPagingTest {
     }
 
     @Test
-    fun scanSourceFilterSeparatesManualTxtAndPublicResolvers() = runBlocking {
-        dao.insertIgnore(
+    fun scanSourceFilterSeparatesManualPublicAndDiscoveryIncludingMergedProvenance() = runBlocking {
+        dao.insertOrMergeSources(
             listOf(
                 ResolverEntity(address = "10.0.0.1", source = "manual"),
                 ResolverEntity(address = "10.0.0.2", source = "txt-import"),
                 ResolverEntity(address = "10.0.0.3", source = "iran-public-dns-directory"),
-                ResolverEntity(address = "10.0.0.4", source = "public-dns-info")
+                ResolverEntity(address = "10.0.0.4", source = "public-dns-info"),
+                ResolverEntity(address = "10.0.0.5", source = ProviderPrefixCandidateStore.SOURCE_NAME),
+                ResolverEntity(address = "10.0.0.5", source = "public-dns-info")
             )
         )
 
         val manual = dao.getPendingScanBatch(false, "MANUAL", 0L, 10)
         val public = dao.getPendingScanBatch(false, "PUBLIC", 0L, 10)
+        val discovery = dao.getPendingScanBatch(false, "DISCOVERY", 0L, 10)
 
         assertEquals(listOf("10.0.0.1", "10.0.0.2"), manual.map { it.address })
-        assertEquals(listOf("10.0.0.3", "10.0.0.4"), public.map { it.address })
+        assertEquals(listOf("10.0.0.3", "10.0.0.4", "10.0.0.5"), public.map { it.address })
+        assertEquals(listOf("10.0.0.5"), discovery.map { it.address })
         assertEquals(2, dao.countPendingScan(false, "MANUAL"))
-        assertEquals(2, dao.countPendingScan(false, "PUBLIC"))
-        assertEquals(4, dao.countPendingScan(false, "ALL"))
+        assertEquals(3, dao.countPendingScan(false, "PUBLIC"))
+        assertEquals(1, dao.countPendingScan(false, "DISCOVERY"))
+        assertEquals(5, dao.countPendingScan(false, "ALL"))
     }
 
     @Test
-    fun providerCandidatesArePublicScanEligibleAndResumeStateIsAtomic() = runBlocking {
+    fun providerCandidatesAreDiscoveryScanEligibleAndResumeStateIsAtomic() = runBlocking {
         // Simulate an endpoint first collected from a different source.
         dao.insertIgnore(listOf(ResolverEntity(address = "10.10.10.10", source = "manual")))
 
@@ -222,9 +227,15 @@ class ResolverDaoPagingTest {
             state = state
         )
 
+        val discoveryBatch = dao.getPendingScanBatch(false, "DISCOVERY", 0L, 10)
         val publicBatch = dao.getPendingScanBatch(false, "PUBLIC", 0L, 10)
-        assertEquals(listOf("10.10.10.10"), publicBatch.map { it.address })
-        assertEquals(1, dao.countPendingScan(false, "PUBLIC"))
+        val manualBatch = dao.getPendingScanBatch(false, "MANUAL", 0L, 10)
+        assertEquals(listOf("10.10.10.10"), discoveryBatch.map { it.address })
+        assertEquals(emptyList<String>(), publicBatch.map { it.address })
+        assertEquals(listOf("10.10.10.10"), manualBatch.map { it.address })
+        assertEquals(1, dao.countPendingScan(false, "DISCOVERY"))
+        assertEquals(0, dao.countPendingScan(false, "PUBLIC"))
+        assertEquals(1, dao.countPendingScan(false, "MANUAL"))
         assertEquals(state, dao.getProviderDiscoveryState("tci"))
         assertEquals(1, dao.getResolverEvidence("10.10.10.10", 53).size)
         assertEquals("tci", dao.getSourcesForProvider("tci").single().providerId)
