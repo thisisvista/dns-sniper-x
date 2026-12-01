@@ -4,7 +4,10 @@ package com.thisisvista.dnssniperx.data
 class ProviderPrefixCandidateStore(private val dao: ResolverDao) {
     suspend fun persist(
         batch: ProviderPrefixDiscovery.Batch,
-        state: ProviderDiscoveryStateEntity? = null
+        state: ProviderDiscoveryStateEntity? = null,
+        runId: String,
+        providerIds: Set<String>,
+        runStartedAt: Long
     ): Int {
         if (batch.candidates.isEmpty()) {
             dao.persistProviderDiscoveryBatch(emptyList(), emptyList(), emptyList(), state)
@@ -51,7 +54,31 @@ class ProviderPrefixCandidateStore(private val dao: ResolverDao) {
 
         // A process interruption cannot leave resolver rows without their provenance
         // or attach provider evidence only partially.
-        return dao.persistProviderDiscoveryBatch(resolvers, sources, evidence, state)
+        val run = DiscoveryRunEntity(
+            runId = runId,
+            providerIds = providerIds.toSortedSet().joinToString(","),
+            startedAt = runStartedAt,
+            completedAt = runStartedAt.takeIf { batch.complete }?.let { collectedAt }
+        )
+        val runCandidates = batch.candidates.map { candidate ->
+            DiscoveryRunCandidateEntity(
+                runId = runId,
+                address = candidate.address,
+                port = 53,
+                providerId = candidate.providerId,
+                asn = candidate.asn,
+                cidr = candidate.cidr.asText(),
+                discoveredAt = collectedAt
+            )
+        }
+        return dao.persistProviderDiscoveryBatch(
+            resolvers = resolvers,
+            sources = sources,
+            evidence = evidence,
+            state = state,
+            discoveryRun = run,
+            runCandidates = runCandidates
+        )
     }
 
     companion object {
