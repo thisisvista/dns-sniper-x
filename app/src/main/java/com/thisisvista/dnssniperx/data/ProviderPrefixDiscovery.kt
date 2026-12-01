@@ -93,6 +93,11 @@ object ProviderPrefixDiscovery {
                 }
                 result[seed.providerId] = mapped.values.toList()
                 onProgress("${seed.displayName}: ${mapped.size} Iranian prefixes found (${index + 1}/${selectedSeeds.size} providers).")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                // A single provider endpoint timeout must not discard successful results from other providers.
+                onProgress("${seed.displayName}: skipped for this run (${exception.message?.take(90) ?: "network error"}). Continuing with other providers…")
             } finally {
                 connection.disconnect()
             }
