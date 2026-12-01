@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [ResolverEntity::class, ScanHistoryEntity::class, DohHistoryEntity::class, DotHistoryEntity::class, SourceCollectionHistoryEntity::class, TunnelProfileEntity::class, AppLogEntity::class, ProviderEntity::class, ResolverSourceEntity::class, ResolverEvidenceEntity::class, ProviderDiscoveryStateEntity::class, E2eHistoryEntity::class], version = 14, exportSchema = false)
+@Database(entities = [ResolverEntity::class, ScanHistoryEntity::class, DohHistoryEntity::class, DotHistoryEntity::class, SourceCollectionHistoryEntity::class, TunnelProfileEntity::class, AppLogEntity::class, ProviderEntity::class, ResolverSourceEntity::class, ResolverEvidenceEntity::class, ProviderDiscoveryStateEntity::class, E2eHistoryEntity::class, DiscoveryRunEntity::class, DiscoveryRunCandidateEntity::class], version = 15, exportSchema = false)
 abstract class ResolverDatabase : RoomDatabase() {
     abstract fun resolverDao(): ResolverDao
     abstract fun e2eHistoryDao(): E2eHistoryDao
@@ -277,6 +277,35 @@ abstract class ResolverDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE provider_discovery_state ADD COLUMN runId TEXT")
+                database.execSQL("ALTER TABLE provider_discovery_state ADD COLUMN runStartedAt INTEGER")
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS discovery_runs (
+                        runId TEXT NOT NULL PRIMARY KEY,
+                        providerIds TEXT NOT NULL,
+                        startedAt INTEGER NOT NULL,
+                        completedAt INTEGER
+                    )
+                """.trimIndent())
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS discovery_run_candidates (
+                        runId TEXT NOT NULL,
+                        address TEXT NOT NULL,
+                        port INTEGER NOT NULL,
+                        providerId TEXT NOT NULL,
+                        asn INTEGER NOT NULL,
+                        cidr TEXT NOT NULL,
+                        discoveredAt INTEGER NOT NULL,
+                        PRIMARY KEY(runId, address, port, providerId)
+                    )
+                """.trimIndent())
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_discovery_run_candidates_runId ON discovery_run_candidates(runId)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_discovery_run_candidates_address_port ON discovery_run_candidates(address, port)")
+            }
+        }
+
         @Volatile private var instance: ResolverDatabase? = null
 
         fun getInstance(context: Context): ResolverDatabase =
@@ -285,7 +314,7 @@ abstract class ResolverDatabase : RoomDatabase() {
                     context.applicationContext,
                     ResolverDatabase::class.java,
                     "dns-sniperx.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).build().also { instance = it }
             }
     }
 }

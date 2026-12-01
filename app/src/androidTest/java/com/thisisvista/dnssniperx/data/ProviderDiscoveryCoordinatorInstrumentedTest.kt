@@ -69,4 +69,71 @@ class ProviderDiscoveryCoordinatorInstrumentedTest {
         assertEquals("FAIL", saved?.tcpStatus)
         assertEquals(null, dao.getProviderDiscoveryState("mci,irancell"))
     }
+    @Test
+    fun discoveryReportCountsOnlyScansAfterCandidateWasFound() = runBlocking {
+        val now = System.currentTimeMillis()
+        dao.upsertDiscoveryRun(
+            DiscoveryRunEntity(
+                runId = "report-test",
+                providerIds = "mci,irancell",
+                startedAt = now,
+                completedAt = now + 1_500
+            )
+        )
+        dao.insertDiscoveryRunCandidates(
+            listOf(
+                DiscoveryRunCandidateEntity(
+                    runId = "report-test",
+                    address = "203.0.113.53",
+                    providerId = "mci",
+                    asn = 64500,
+                    cidr = "203.0.113.0/24",
+                    discoveredAt = now + 1_000
+                ),
+                DiscoveryRunCandidateEntity(
+                    runId = "report-test",
+                    address = "198.51.100.53",
+                    providerId = "irancell",
+                    asn = 64501,
+                    cidr = "198.51.100.0/24",
+                    discoveredAt = now + 1_000
+                )
+            )
+        )
+
+        // This older result must not be attributed to a candidate discovered later.
+        dao.insertHistory(
+            ScanHistoryEntity(
+                resolverAddress = "198.51.100.53",
+                resolverPort = 53,
+                testedAt = now - 1_000,
+                udpStatus = "PASS",
+                udpLatencyMs = 20,
+                tcpStatus = "PASS",
+                tcpLatencyMs = 30,
+                scanMode = "SCAN"
+            )
+        )
+        // This later result belongs to the discovery session.
+        dao.insertHistory(
+            ScanHistoryEntity(
+                resolverAddress = "203.0.113.53",
+                resolverPort = 53,
+                testedAt = now + 2_000,
+                udpStatus = "PASS",
+                udpLatencyMs = 25,
+                tcpStatus = "PASS",
+                tcpLatencyMs = 35,
+                scanMode = "SCAN"
+            )
+        )
+
+        val report = dao.observeRecentDiscoveryReports().first().first()
+        assertEquals(2, report.candidateCount)
+        assertEquals(1, report.scannedCount)
+        assertEquals(1, report.udpPassCount)
+        assertEquals(1, report.tcpPassCount)
+        assertEquals(1, report.bothPassCount)
+    }
+
 }

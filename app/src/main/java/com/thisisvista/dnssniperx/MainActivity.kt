@@ -117,6 +117,10 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
     var pendingExportMode by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("Your DNS library is stored on this device.") }
     var isCollecting by rememberSaveable { mutableStateOf(false) }
+    // Runtime-only state: after process recreation, a dead coroutine must not leave the button disabled.
+    var isProviderDiscovering by androidx.compose.runtime.remember { mutableStateOf(false) }
+    var providerDiscoveryStatus by rememberSaveable { mutableStateOf("Not started") }
+    var providerDiscoveryCanContinue by rememberSaveable { mutableStateOf(false) }
     var selectedSourceIds by rememberSaveable { mutableStateOf(ResolverCollector.sources.map { it.id }) }
     var isImporting by rememberSaveable { mutableStateOf(false) }
     var importProgress by rememberSaveable { mutableStateOf("") }
@@ -130,6 +134,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
     var isDotTesting by rememberSaveable { mutableStateOf(false) }
     var dotResults by androidx.compose.runtime.remember { mutableStateOf(emptyList<DotProbeResult>()) }
     val scope = rememberCoroutineScope()
+    val discoveryReports by dao.observeRecentDiscoveryReports().collectAsState(initial = emptyList())
     val context = LocalContext.current
     // The scan is owned by a foreground service, not by this Compose screen.
     // Poll its persisted state so returning from another app restores live progress.
@@ -331,10 +336,48 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
             onImportTextChange = { importText = it },
             message = message,
             isCollecting = isCollecting,
+            isProviderDiscovering = isProviderDiscovering,
+            providerDiscoveryStatus = providerDiscoveryStatus,
+            providerDiscoveryCanContinue = providerDiscoveryCanContinue,
+            discoveryReports = discoveryReports,
+            onProviderDiscovery = { providerIds ->
+                if (!isProviderDiscovering && !isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting) {
+                    scope.launch {
+                        isProviderDiscovering = true
+                        providerDiscoveryStatus = "Starting Network Discovery…"
+                        message = "Network Discovery is running. Existing DNS entries and scan history are not modified."
+                        try {
+                            val discovery = withContext(Dispatchers.IO) {
+                                ProviderDiscoveryCoordinator(dao).discoverNextBatch(
+                                    providerIds,
+                                    IranPrefixDiscovery.DEFAULT_BATCH_SIZE,
+                                    onProgress = { stage ->
+                                        withContext(Dispatchers.Main) { providerDiscoveryStatus = stage }
+                                    }
+                                )
+                            }
+                            providerDiscoveryCanContinue = !discovery.complete
+                            providerDiscoveryStatus = "Saved ${discovery.newlySaved} new candidates · ${discovery.nextOffset}/${discovery.totalCandidates} sampled · ${discovery.providerCount} provider(s). " +
+                                if (discovery.complete) "Discovery complete." else "More candidates are available; tap Continue Discovery to fetch the next batch."
+                            message = "Network Discovery batch completed. ${providerDiscoveryStatus}"
+                            resolverRefreshToken++
+                        } catch (cancelled: CancellationException) {
+                            providerDiscoveryStatus = "Discovery cancelled. Completed batches remain saved."
+                            throw cancelled
+                        } catch (exception: Exception) {
+                            AppLogger.record(dao, context, "WARN", "provider-discovery", "Provider ASN candidate discovery failed", exception, stage = "discover")
+                            providerDiscoveryStatus = "Discovery failed or unavailable: ${exception.message?.take(140) ?: "Unknown error"}"
+                            message = providerDiscoveryStatus
+                        } finally {
+                            isProviderDiscovering = false
+                        }
+                    }
+                }
+            },
             selectedSourceIds = selectedSourceIds,
             onSourceSelectionChange = { selectedSourceIds = it },
             onResetCollectionProgress = {
-                if (!isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting) {
+                if (!isCollecting && !isProviderDiscovering && !isImporting && !isScanning && !isDohTesting && !isDotTesting) {
                     scope.launch {
                         try {
                             ProviderDiscoveryCoordinator(dao).resetAll()
@@ -356,7 +399,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
             isDotTesting = isDotTesting,
             dotResults = dotResults,
             onTestDot = {
-                if (!isDotTesting && !isDohTesting && !isCollecting && !isImporting && !isScanning) {
+                if (!isDotTesting && !isDohTesting && !isCollecting && !isProviderDiscovering && !isImporting && !isScanning) {
                     scope.launch {
                         isDotTesting = true
                         dotResults = emptyList()
@@ -376,7 +419,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                 }
             },
             onTestDoh = {
-                if (!isDohTesting && !isDotTesting && !isCollecting && !isImporting && !isScanning) {
+                if (!isDohTesting && !isDotTesting && !isCollecting && !isProviderDiscovering && !isImporting && !isScanning) {
                     scope.launch {
                         isDohTesting = true
                         dohResults = emptyList()
@@ -434,7 +477,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                 }
             },
             onCollect = { sourceIds ->
-                if (!isCollecting && !isImporting) {
+                if (!isCollecting && !isProviderDiscovering && !isImporting && !isScanning) {
                     scope.launch {
                         isCollecting = true
                         message = "Streaming public resolver lists in small batches…"
@@ -460,28 +503,6 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                                     termsNote = null
                                 )
                             })
-                            // Keep the Fetch action responsive: provider-range discovery is
-                            // supplemental and must never delay re-enabling the main controls.
-                            scope.launch(Dispatchers.IO) {
-                                val discoveryReport = try {
-                                    val discovery = ProviderDiscoveryCoordinator(dao).discoverNextBatch(
-                                        providerIds = ProviderPrefixDiscovery.asnSeeds.mapTo(linkedSetOf()) { it.providerId },
-                                        batchSize = IranPrefixDiscovery.DEFAULT_BATCH_SIZE
-                                    )
-                                    "Provider discovery: saved ${discovery.newlySaved} candidates; ${discovery.nextOffset}/${discovery.totalCandidates} sampled." +
-                                        if (discovery.complete) " Discovery complete." else " More candidates can be discovered on a later Fetch."
-                                } catch (exception: Exception) {
-                                    AppLogger.record(
-                                        dao, context, "WARN", "provider-discovery",
-                                        "Provider ASN candidate discovery failed", exception,
-                                        stage = "discover"
-                                    )
-                                    "Provider discovery postponed: ${exception.message?.take(120) ?: "temporarily unavailable"}."
-                                }
-                                withContext(Dispatchers.Main) {
-                                    message = message + "\\n" + discoveryReport
-                                }
-                            }
                             val failures = summary.results.filter { it.error != null }
                             val sourceReport = summary.results.joinToString { result ->
                                 if (result.error == null) "${result.source}: ${result.found}" else "${result.source}: unavailable"
@@ -598,6 +619,11 @@ private fun HomeContent(
     onImportTextChange: (String) -> Unit,
     message: String,
     isCollecting: Boolean,
+    isProviderDiscovering: Boolean,
+    providerDiscoveryStatus: String,
+    providerDiscoveryCanContinue: Boolean,
+    discoveryReports: List<com.thisisvista.dnssniperx.data.DiscoveryRunReport>,
+    onProviderDiscovery: (Set<String>) -> Unit,
     selectedSourceIds: List<String>,
     onSourceSelectionChange: (List<String>) -> Unit,
     onResetCollectionProgress: () -> Unit,
@@ -627,6 +653,7 @@ private fun HomeContent(
     var showResetCollectionConfirmation by rememberSaveable { mutableStateOf(false) }
     var collectionStartCount by rememberSaveable { mutableStateOf(count) }
     var hasCollectedInSession by rememberSaveable { mutableStateOf(false) }
+    var selectedDiscoveryProviders by rememberSaveable { mutableStateOf(ProviderPrefixDiscovery.asnSeeds.map { it.providerId }) }
     var selectedFilter by rememberSaveable { mutableStateOf("ALL") }
     var selectedScanSource by rememberSaveable { mutableStateOf("ALL") }
     var selectedNetworkType by rememberSaveable { mutableStateOf("ALL") }
@@ -822,8 +849,7 @@ private fun HomeContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             if (isCollecting) {
-                CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
-                Text("  Fetching · ${maxOf(0, count - collectionStartCount)}")
+                Text("Fetching · ${maxOf(0, count - collectionStartCount)}")
             } else Text("Collect Public DNS lists")
         }
         if (isCollecting || hasCollectedInSession) {
@@ -837,7 +863,7 @@ private fun HomeContent(
         }
         OutlinedButton(
             onClick = { showResetCollectionConfirmation = true },
-            enabled = !isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting,
+            enabled = !isCollecting && !isProviderDiscovering && !isImporting && !isScanning && !isDohTesting && !isDotTesting,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Reset collection progress (keep saved DNS)") }
         if (showResetCollectionConfirmation) {
@@ -865,9 +891,96 @@ private fun HomeContent(
             resolverDao = dao,
             historyDao = e2eHistoryDao,
             network = activeNetwork,
-            enabled = !isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting,
+            enabled = !isCollecting && !isProviderDiscovering && !isImporting && !isScanning && !isDohTesting && !isDotTesting,
             visible = selectedTab == "E2E"
         )
+
+        if (selectedTab == "COLLECT") {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Network Discovery", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    FilterChip(selected = true, onClick = {}, enabled = false, label = { Text("Experimental") })
+                }
+                Text("Generate new DNS candidates from Iranian provider-announced IP prefixes. These are candidates only — discovery does not prove that an address runs DNS or belongs to the retail ISP.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Active network: ${activeNetwork.providerName ?: activeNetwork.operatorName ?: activeNetwork.transport.name}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                Text("Choose providers to discover", style = MaterialTheme.typography.labelLarge)
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProviderPrefixDiscovery.asnSeeds.forEach { provider ->
+                        FilterChip(
+                            selected = provider.providerId in selectedDiscoveryProviders,
+                            onClick = {
+                                selectedDiscoveryProviders = if (provider.providerId in selectedDiscoveryProviders) {
+                                    selectedDiscoveryProviders - provider.providerId
+                                } else {
+                                    selectedDiscoveryProviders + provider.providerId
+                                }
+                            },
+                            enabled = !isProviderDiscovering,
+                            label = { Text(provider.displayName) }
+                        )
+                    }
+                }
+                Button(
+                    onClick = { onProviderDiscovery(selectedDiscoveryProviders.toSet()) },
+                    enabled = selectedDiscoveryProviders.isNotEmpty() && !isProviderDiscovering && !isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isProviderDiscovering) {
+                        CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
+                        Text("  Discovering…")
+                    } else {
+                        Text(if (providerDiscoveryCanContinue) "Continue Discovery" else "Start Discovery")
+                    }
+                }
+                if (providerDiscoveryStatus != "Not started") {
+                    Text(providerDiscoveryStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                if (discoveryReports.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Discovery quality report", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    discoveryReports.take(3).forEach { report ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    "Session · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(report.startedAt))}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "${report.candidateCount} unique candidates · ${report.scannedCount} scanned",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "UDP PASS: ${report.udpPassCount} · TCP PASS: ${report.tcpPassCount} · Both PASS: ${report.bothPassCount}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    if (report.completedAt == null) "Discovery session is still in progress"
+                                    else "Discovery batch sequence completed",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "Only scan results recorded after each candidate was discovered are counted. UDP/TCP PASS is not an E2E tunnel pass.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text("Discovery runs only when you press the button. It processes one bounded batch (up to 500 candidates) and saves progress for the next run. Existing DNS records and scan results are preserved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        }
 
         if (selectedTab == "COLLECT") {
         Card(
@@ -893,7 +1006,7 @@ private fun HomeContent(
         }
         Button(
             onClick = { onScan(false, selectedScanSource) },
-            enabled = count > 0 && !isCollecting && !isImporting,
+            enabled = count > 0 && !isCollecting && !isProviderDiscovering && !isImporting,
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (isScanning) "Pause Scan" else if (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true)) "Resume Scan" else "Scan DNS (TCP, UDP)") }
         if (isScanning || (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true))) {
@@ -914,7 +1027,7 @@ private fun HomeContent(
         }
         Button(
             onClick = { onScan(true, selectedScanSource) },
-            enabled = count > 0 && !isScanning && !isCollecting && !isImporting,
+            enabled = count > 0 && !isScanning && !isCollecting && !isProviderDiscovering && !isImporting,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Retry unsuccessful / warnings")
@@ -932,7 +1045,7 @@ private fun HomeContent(
         ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Manual DNS Scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Button(onClick = onImportFile, enabled = !isScanning && !isCollecting && !isImporting, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = onImportFile, enabled = !isScanning && !isCollecting && !isProviderDiscovering && !isImporting, modifier = Modifier.fillMaxWidth()) {
             Text(if (isImporting) "Importing TXT…" else "Import TXT from device")
         }
         if (importedFileName.isNotBlank()) Text("Selected file: $importedFileName", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -963,8 +1076,8 @@ private fun HomeContent(
             Text(if (isScanning) "Scanning · $scanProgress" else "Paused · $scanProgress", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
         Text("Export actions include all saved working DNS, not only manual entries.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedButton(onClick = onExportHealthy, enabled = !isScanning && !isCollecting && !isImporting, modifier = Modifier.fillMaxWidth()) { Text("Export working DNS as TXT") }
-        OutlinedButton(onClick = onExportSlipNet, enabled = !isScanning && !isCollecting && !isImporting, modifier = Modifier.fillMaxWidth()) { Text("Export SlipNet-compatible DNS") }
+        OutlinedButton(onClick = onExportHealthy, enabled = !isScanning && !isCollecting && !isProviderDiscovering && !isImporting, modifier = Modifier.fillMaxWidth()) { Text("Export working DNS as TXT") }
+        OutlinedButton(onClick = onExportSlipNet, enabled = !isScanning && !isCollecting && !isProviderDiscovering && !isImporting, modifier = Modifier.fillMaxWidth()) { Text("Export SlipNet-compatible DNS") }
         OutlinedButton(
             onClick = { onScan(true, "MANUAL") },
             enabled = manualResolverCount > 0 && !isScanning && !isCollecting && !isImporting,
@@ -997,10 +1110,10 @@ private fun HomeContent(
             label = { Text("Search DNS address, port, or source") },
             placeholder = { Text("Example: 1.2.3.4 or iran-public") }
         )
-        Button(onClick = onExportHealthy, enabled = !isScanning && !isCollecting && !isImporting, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = onExportHealthy, enabled = !isScanning && !isCollecting && !isProviderDiscovering && !isImporting, modifier = Modifier.fillMaxWidth()) {
             Text("Export working DNS as TXT")
         }
-        OutlinedButton(onClick = onExportSlipNet, enabled = !isScanning && !isCollecting && !isImporting, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = onExportSlipNet, enabled = !isScanning && !isCollecting && !isProviderDiscovering && !isImporting, modifier = Modifier.fillMaxWidth()) {
             Text("Export for SlipNet scanner (IPv4)")
         }
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

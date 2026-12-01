@@ -13,6 +13,8 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
+import java.util.zip.GZIPInputStream
+import java.io.BufferedInputStream
 
 data class ResolverSource(val id: String, val url: String, val description: String)
 data class SourceFetchResult(
@@ -184,6 +186,8 @@ object ResolverCollector {
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", "DNS-SniperX/0.3 Android")
                 setRequestProperty("Accept", "text/plain,text/csv,*/*")
+                // Prefer compressed source payloads to reduce transfer time and radio use.
+                setRequestProperty("Accept-Encoding", "gzip")
             }
             val cancellationHandle = currentCoroutineContext()[Job]?.invokeOnCompletion(
                 onCancelling = true,
@@ -195,7 +199,9 @@ object ResolverCollector {
             try {
                 val status = connection.responseCode
                 if (status in 200..299) {
-                    BufferedReader(InputStreamReader(connection.inputStream, StandardCharsets.UTF_8)).use { reader ->
+                    val responseStream = BufferedInputStream(connection.inputStream, 32 * 1024)
+                    val decodedStream = if (connection.getHeaderField("Content-Encoding")?.contains("gzip", ignoreCase = true) == true) GZIPInputStream(responseStream, 32 * 1024) else responseStream
+                    BufferedReader(InputStreamReader(decodedStream, StandardCharsets.UTF_8), 32 * 1024).use { reader ->
                         streamBoundedLines(reader, onLine)
                     }
                     return

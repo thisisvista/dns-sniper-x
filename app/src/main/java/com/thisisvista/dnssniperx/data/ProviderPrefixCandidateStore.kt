@@ -4,13 +4,41 @@ package com.thisisvista.dnssniperx.data
 class ProviderPrefixCandidateStore(private val dao: ResolverDao) {
     suspend fun persist(
         batch: ProviderPrefixDiscovery.Batch,
-        state: ProviderDiscoveryStateEntity? = null
+        state: ProviderDiscoveryStateEntity? = null,
+        runId: String,
+        providerIds: Set<String>,
+        runStartedAt: Long
     ): Int {
+        val collectedAt = System.currentTimeMillis()
+        val run = DiscoveryRunEntity(
+            runId = runId,
+            providerIds = providerIds.toSortedSet().joinToString(","),
+            startedAt = runStartedAt,
+            completedAt = collectedAt.takeIf { batch.complete }
+        )
+        val runCandidates = batch.candidates.map { candidate ->
+            DiscoveryRunCandidateEntity(
+                runId = runId,
+                address = candidate.address,
+                port = 53,
+                providerId = candidate.providerId,
+                asn = candidate.asn,
+                cidr = candidate.cidr,
+                discoveredAt = collectedAt
+            )
+        }
         if (batch.candidates.isEmpty()) {
-            dao.persistProviderDiscoveryBatch(emptyList(), emptyList(), emptyList(), state)
+            dao.persistProviderDiscoveryBatch(
+                resolvers = emptyList(),
+                sources = emptyList(),
+                evidence = emptyList(),
+                state = state,
+                discoveryRun = run,
+                runCandidates = emptyList()
+            )
             return 0
         }
-        val collectedAt = System.currentTimeMillis()
+
         val resolvers = batch.candidates.map { candidate ->
             ResolverEntity(
                 address = candidate.address,
@@ -49,9 +77,15 @@ class ProviderPrefixCandidateStore(private val dao: ResolverDao) {
             )
         }
 
-        // A process interruption cannot leave resolver rows without their provenance
-        // or attach provider evidence only partially.
-        return dao.persistProviderDiscoveryBatch(resolvers, sources, evidence, state)
+        // Candidate provenance, discovery session and resume cursor commit atomically.
+        return dao.persistProviderDiscoveryBatch(
+            resolvers = resolvers,
+            sources = sources,
+            evidence = evidence,
+            state = state,
+            discoveryRun = run,
+            runCandidates = runCandidates
+        )
     }
 
     companion object {

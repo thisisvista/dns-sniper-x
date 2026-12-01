@@ -14,5 +14,7 @@ data class ProviderDiscoveryStateEntity(
     val updatedAt: Long,
     val prefixSnapshotJson: String? = null,
     val snapshotFetchedAt: Long? = null,
-    val iranAllocationRanges: Int = 0
+    val iranAllocationRanges: Int = 0,
+    val runId: String? = null,
+    val runStartedAt: Long? = null
 )

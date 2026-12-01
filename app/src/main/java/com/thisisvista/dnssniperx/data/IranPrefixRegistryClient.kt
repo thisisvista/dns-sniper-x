@@ -19,7 +19,7 @@ object IranPrefixRegistryClient {
     private const val MAX_FILE_CHARS = 20_000_000
     private const val MAX_LINES = 300_000
 
-    suspend fun fetchIranRanges(): List<IranPrefixDiscovery.Ipv4Range> = withContext(Dispatchers.IO) {
+    suspend fun fetchIranRanges(onProgress: suspend (String) -> Unit = {}): List<IranPrefixDiscovery.Ipv4Range> = withContext(Dispatchers.IO) {
         val url = URL(SOURCE_URL)
         require(url.protocol == "https" && url.host == "ftp.ripe.net" && url.port in listOf(-1, 443)) {
             "RIPE source URL is not allowed"
@@ -33,6 +33,7 @@ object IranPrefixRegistryClient {
             setRequestProperty("Accept", "text/plain")
         }
         try {
+            onProgress("Connected to RIPE registry. Downloading and parsing allocation data…")
             val status = connection.responseCode
             check(status == HttpURLConnection.HTTP_OK) { "RIPE source returned HTTP $status" }
             require(connection.contentLengthLong <= MAX_FILE_CHARS.toLong()) { "RIPE source exceeded the size limit" }
@@ -51,7 +52,9 @@ object IranPrefixRegistryClient {
                     IranPrefixDiscovery.parseDelegatedIpv4Line(line)?.let(ranges::add)
                 }
             }
-            ranges.sortedBy { it.start }
+            val sortedRanges = ranges.sortedBy { it.start }
+            onProgress("RIPE registry downloaded: ${sortedRanges.size} Iranian IPv4 allocation ranges parsed.")
+            sortedRanges
         } finally {
             connection.disconnect()
         }

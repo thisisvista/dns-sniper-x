@@ -69,4 +69,9 @@ class IranPrefixDiscoveryTest {
         assertThrows(IllegalArgumentException::class.java) { IranPrefixDiscovery.sampleBatch(listOf(prefix), 100) }
         assertThrows(IllegalArgumentException::class.java) { IranPrefixDiscovery.sampleBatch(listOf(prefix), batchSize = 20_000) }
     }
+    @Test fun discoveryBatchDefaultsToOneThousandAndCapsAtTwoThousand() {
+        assertEquals(1_000, IranPrefixDiscovery.DEFAULT_BATCH_SIZE)
+        assertEquals(2_000, IranPrefixDiscovery.MAX_BATCH_SIZE)
+    }
+
 }
