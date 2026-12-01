@@ -23,7 +23,7 @@ class ProviderPrefixCandidateStore(private val dao: ResolverDao) {
                 port = 53,
                 providerId = candidate.providerId,
                 asn = candidate.asn,
-                cidr = candidate.cidr.asText(),
+                cidr = candidate.cidr,
                 discoveredAt = collectedAt
             )
         }
