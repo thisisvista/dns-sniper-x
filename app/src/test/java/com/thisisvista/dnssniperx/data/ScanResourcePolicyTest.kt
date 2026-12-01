@@ -8,8 +8,11 @@ class ScanResourcePolicyTest {
     @Test fun scanBatchSizeIsBoundedForFrequentThermalRechecks() {
         assertEquals(10, ScanResourcePolicy.MAX_SCAN_BATCH_SIZE)
     }
-    @Test fun normalConditionsUseConservativeDefault() {
-        assertEquals(4, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 80, false))
+    @Test fun coolDeviceWithHealthyBatteryUsesFastButBoundedMode() {
+        assertEquals(6, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 80, false))
+    }
+    @Test fun lightThermalStateUsesBalancedConcurrency() {
+        assertEquals(4, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_LIGHT, 80, false))
     }
     @Test fun moderateThermalStateReducesConcurrency() {
         assertEquals(2, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_MODERATE, 80, false))
@@ -40,5 +43,8 @@ class ScanResourcePolicyTest {
     }
     @Test fun invalidBatteryLevelUsesMinimumConcurrency() {
         assertEquals(1, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 101, false))
+    }
+    @Test fun mediumBatteryKeepsBalancedConcurrency() {
+        assertEquals(4, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 45, false))
     }
 }
