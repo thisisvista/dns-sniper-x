@@ -991,17 +991,34 @@ private fun HomeContent(
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("DNS Scan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Scan source", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("ALL" to "All DNS", "MANUAL" to "Manual only", "PUBLIC" to "Public only", "DISCOVERY" to "Discovery only").forEach { (key, label) ->
-                FilterChip(
-                    selected = selectedScanSource == key,
-                    onClick = { selectedScanSource = key },
-                    enabled = !isScanning,
-                    label = { Text(label) }
-                )
+            listOf(
+                listOf("ALL" to "All DNS", "MANUAL" to "Manual only"),
+                listOf("PUBLIC" to "Public only", "DISCOVERY" to "Discovery only")
+            ).forEach { filterRow ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    filterRow.forEach { (key, label) ->
+                        FilterChip(
+                            selected = selectedScanSource == key,
+                            onClick = { selectedScanSource = key },
+                            enabled = !isScanning,
+                            modifier = Modifier.weight(1f),
+                            label = {
+                                Text(
+                                    label,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                    }
+                }
             }
         }
         Button(
