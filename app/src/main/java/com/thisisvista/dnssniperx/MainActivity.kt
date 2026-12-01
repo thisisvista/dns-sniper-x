@@ -977,7 +977,7 @@ private fun HomeContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Text("Discovery runs only when you press the button. It processes one bounded batch (up to 500 candidates) and saves progress for the next run. Existing DNS records and scan results are preserved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Discovery runs only when you press the button. Each run processes up to 1,000 candidates and saves progress for the next run. Existing DNS records and scan results are preserved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         }
