@@ -134,6 +134,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
     var isDotTesting by rememberSaveable { mutableStateOf(false) }
     var dotResults by androidx.compose.runtime.remember { mutableStateOf(emptyList<DotProbeResult>()) }
     val scope = rememberCoroutineScope()
+    val discoveryReports by dao.observeRecentDiscoveryReports().collectAsState(initial = emptyList())
     val context = LocalContext.current
     // The scan is owned by a foreground service, not by this Compose screen.
     // Poll its persisted state so returning from another app restores live progress.
@@ -937,6 +938,43 @@ private fun HomeContent(
                 }
                 if (providerDiscoveryStatus != "Not started") {
                     Text(providerDiscoveryStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                if (discoveryReports.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Discovery quality report", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    discoveryReports.take(3).forEach { report ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    "Session · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(report.startedAt))}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "${report.candidateCount} unique candidates · ${report.scannedCount} scanned",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "UDP PASS: ${report.udpPassCount} · TCP PASS: ${report.tcpPassCount} · Both PASS: ${report.bothPassCount}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    if (report.completedAt == null) "Discovery session is still in progress"
+                                    else "Discovery batch sequence completed",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "Only scan results recorded after each candidate was discovered are counted. UDP/TCP PASS is not an E2E tunnel pass.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Text("Discovery runs only when you press the button. It processes one bounded batch (up to 500 candidates) and saves progress for the next run. Existing DNS records and scan results are preserved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
