@@ -339,6 +339,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
             isProviderDiscovering = isProviderDiscovering,
             providerDiscoveryStatus = providerDiscoveryStatus,
             providerDiscoveryCanContinue = providerDiscoveryCanContinue,
+            discoveryReports = discoveryReports,
             onProviderDiscovery = { providerIds ->
                 if (!isProviderDiscovering && !isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting) {
                     scope.launch {
@@ -621,6 +622,7 @@ private fun HomeContent(
     isProviderDiscovering: Boolean,
     providerDiscoveryStatus: String,
     providerDiscoveryCanContinue: Boolean,
+    discoveryReports: List<com.thisisvista.dnssniperx.data.DiscoveryRunReport>,
     onProviderDiscovery: (Set<String>) -> Unit,
     selectedSourceIds: List<String>,
     onSourceSelectionChange: (List<String>) -> Unit,
