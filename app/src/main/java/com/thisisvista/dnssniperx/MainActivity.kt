@@ -995,7 +995,7 @@ private fun HomeContent(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("ALL" to "All DNS", "MANUAL" to "Manual only", "PUBLIC" to "Public only").forEach { (key, label) ->
+            listOf("ALL" to "All DNS", "MANUAL" to "Manual only", "PUBLIC" to "Public only", "DISCOVERY" to "Discovery only").forEach { (key, label) ->
                 FilterChip(
                     selected = selectedScanSource == key,
                     onClick = { selectedScanSource = key },
