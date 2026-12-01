@@ -23,7 +23,7 @@ object IranPrefixRegistryClient {
     private val SOURCE_URLS = listOf(
         SOURCE_URL,
         "https://ftp.iana.org/pub/mirror/rirstats/ripencc/delegated-ripencc-latest",
-        "https://ftp.apnic.net/stats/ripe-ncc/delegated-ripencc-latest"
+        "https://ftp.apnic.net/pub/stats/ripencc/delegated-ripencc-latest"
     )
 
     suspend fun fetchIranRanges(onProgress: suspend (String) -> Unit = {}): List<IranPrefixDiscovery.Ipv4Range> =
