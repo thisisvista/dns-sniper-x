@@ -25,6 +25,9 @@ class ProviderDiscoveryPipeline {
         onProgress("Loaded ${iranRanges.size} Iranian allocation ranges. Looking up selected providers…")
         val prefixesByProvider = ProviderPrefixDiscovery.fetchProviderPrefixes(iranRanges, providerIds, onProgress)
         val prefixes = prefixesByProvider.values.flatten()
+        check(prefixes.isNotEmpty()) {
+            "No selected provider returned usable prefixes. Check your connection and try Discovery again."
+        }
         onProgress("Prepared ${prefixes.size} provider prefixes. Building the next candidate batch…")
         require(prefixes.size <= MAX_CACHED_PREFIXES) { "Provider prefix snapshot exceeds safety limit" }
         return Snapshot(iranAllocationRanges = iranRanges.size, prefixes = prefixes)
