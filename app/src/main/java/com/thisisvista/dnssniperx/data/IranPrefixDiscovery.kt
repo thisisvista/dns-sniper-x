@@ -4,7 +4,7 @@ package com.thisisvista.dnssniperx.data
 object IranPrefixDiscovery {
     const val DEFAULT_SAMPLES_PER_PREFIX = 10
     const val MAX_SAMPLES_PER_PREFIX = 50
-    const val DEFAULT_BATCH_SIZE = 500
+    const val DEFAULT_BATCH_SIZE = 1_000
     const val MAX_BATCH_SIZE = 2_000
 
     data class Ipv4Range(val start: Long, val endInclusive: Long) {
