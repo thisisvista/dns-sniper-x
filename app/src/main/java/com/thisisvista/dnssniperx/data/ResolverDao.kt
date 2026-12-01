@@ -334,6 +334,42 @@ interface ResolverDao {
     @Query("SELECT * FROM scan_history ORDER BY testedAt DESC, id DESC LIMIT 100")
     fun observeRecentHistory(): Flow<List<ScanHistoryEntity>>
 
+    @Query("""
+        SELECT
+            r.runId AS runId,
+            r.providerIds AS providerIds,
+            r.startedAt AS startedAt,
+            r.completedAt AS completedAt,
+            COUNT(DISTINCT c.address) AS candidateCount,
+            COUNT(DISTINCT CASE WHEN EXISTS (
+                SELECT 1 FROM scan_history h
+                WHERE h.resolverAddress = c.address AND h.resolverPort = c.port
+                  AND h.testedAt >= c.discoveredAt
+            ) THEN c.address END) AS scannedCount,
+            COUNT(DISTINCT CASE WHEN EXISTS (
+                SELECT 1 FROM scan_history h
+                WHERE h.resolverAddress = c.address AND h.resolverPort = c.port
+                  AND h.testedAt >= c.discoveredAt AND h.udpStatus = 'PASS'
+            ) THEN c.address END) AS udpPassCount,
+            COUNT(DISTINCT CASE WHEN EXISTS (
+                SELECT 1 FROM scan_history h
+                WHERE h.resolverAddress = c.address AND h.resolverPort = c.port
+                  AND h.testedAt >= c.discoveredAt AND h.tcpStatus = 'PASS'
+            ) THEN c.address END) AS tcpPassCount,
+            COUNT(DISTINCT CASE WHEN EXISTS (
+                SELECT 1 FROM scan_history h
+                WHERE h.resolverAddress = c.address AND h.resolverPort = c.port
+                  AND h.testedAt >= c.discoveredAt
+                  AND h.udpStatus = 'PASS' AND h.tcpStatus = 'PASS'
+            ) THEN c.address END) AS bothPassCount
+        FROM discovery_runs r
+        LEFT JOIN discovery_run_candidates c ON c.runId = r.runId
+        GROUP BY r.runId
+        ORDER BY r.startedAt DESC
+        LIMIT 10
+    """)
+    fun observeRecentDiscoveryReports(): Flow<List<DiscoveryRunReport>>
+
     @Query("SELECT * FROM source_collection_history ORDER BY retrievedAt DESC, id DESC LIMIT 100")
     fun observeRecentSourceCollectionHistory(): Flow<List<SourceCollectionHistoryEntity>>
 
@@ -566,14 +602,24 @@ interface ResolverDao {
         resolvers: List<ResolverEntity>,
         sources: List<ResolverSourceEntity>,
         evidence: List<ResolverEvidenceEntity>,
-        state: ProviderDiscoveryStateEntity? = null
+        state: ProviderDiscoveryStateEntity? = null,
+        discoveryRun: DiscoveryRunEntity? = null,
+        runCandidates: List<DiscoveryRunCandidateEntity> = emptyList()
     ): Int {
         val inserted = insertOrMergeSources(resolvers)
         sources.forEach { upsertResolverSource(it) }
         if (evidence.isNotEmpty()) insertResolverEvidenceRows(evidence)
         if (state != null) upsertProviderDiscoveryState(state)
+        if (discoveryRun != null) upsertDiscoveryRun(discoveryRun)
+        if (runCandidates.isNotEmpty()) insertDiscoveryRunCandidates(runCandidates)
         return inserted
     }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDiscoveryRun(run: DiscoveryRunEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDiscoveryRunCandidates(candidates: List<DiscoveryRunCandidateEntity>)
 
     @Query("SELECT * FROM provider_discovery_state WHERE selectionKey = :selectionKey LIMIT 1")
     suspend fun getProviderDiscoveryState(selectionKey: String): ProviderDiscoveryStateEntity?
