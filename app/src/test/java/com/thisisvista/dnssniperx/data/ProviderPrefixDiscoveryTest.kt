@@ -47,7 +47,16 @@ class ProviderPrefixDiscoveryTest {
         assertEquals(2, first.candidates.count { it.providerId == "mci" })
         assertEquals(3, second.candidates.count { it.providerId == "irancell" })
         assertEquals(3, second.candidates.count { it.providerId == "mci" })
-        assertEquals("second batch should reach the total candidate offset", second.totalCandidates, second.nextOffset)
-        assertTrue(second.complete)
+        assertEquals(first.totalCandidates, second.totalCandidates)
+        assertEquals(first.nextOffset + 6L, second.nextOffset)
+        assertFalse(second.complete)
+
+        val finalBatch = ProviderPrefixDiscovery.sampleBatch(
+            prefixes, 5, second.nextOffset, IranPrefixDiscovery.MAX_BATCH_SIZE
+        )
+        assertEquals(second.totalCandidates, finalBatch.totalCandidates)
+        assertEquals(second.totalCandidates, finalBatch.nextOffset)
+        assertEquals(second.totalCandidates - second.nextOffset, finalBatch.candidates.size.toLong())
+        assertTrue(finalBatch.complete)
     }
 }
