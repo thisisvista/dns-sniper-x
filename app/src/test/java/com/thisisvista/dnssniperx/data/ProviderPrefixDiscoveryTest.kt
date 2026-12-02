@@ -47,6 +47,7 @@ class ProviderPrefixDiscoveryTest {
         assertEquals(2, first.candidates.count { it.providerId == "mci" })
         assertEquals(3, second.candidates.count { it.providerId == "irancell" })
         assertEquals(3, second.candidates.count { it.providerId == "mci" })
+        assertEquals("second batch should reach the total candidate offset", second.totalCandidates, second.nextOffset)
         assertTrue(second.complete)
     }
 }
