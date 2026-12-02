@@ -127,9 +127,11 @@ object ProviderPrefixDiscovery {
         require(samplesPerPrefix in 1..IranPrefixDiscovery.MAX_SAMPLES_PER_PREFIX)
         require(offset >= 0)
         require(batchSize in 1..IranPrefixDiscovery.MAX_BATCH_SIZE)
-        data class ProviderStream(val providerId: String, val prefixes: List<ProviderPrefix>) {
-            val candidateCount: Long get() = prefixes.size.toLong() * samplesPerPrefix
-        }
+        data class ProviderStream(
+            val providerId: String,
+            val prefixes: List<ProviderPrefix>,
+            val candidateCount: Long
+        )
 
         // Interleave providers instead of exhausting the alphabetically first provider
         // before any other provider gets a place in the batch.
@@ -138,9 +140,13 @@ object ProviderPrefixDiscovery {
             .groupBy { it.providerId }
             .toSortedMap()
             .map { (providerId, providerPrefixes) ->
+                val sortedPrefixes = providerPrefixes.sortedWith(
+                    compareBy<ProviderPrefix> { it.asn }.thenBy { it.cidr.network }
+                )
                 ProviderStream(
-                    providerId,
-                    providerPrefixes.sortedWith(compareBy<ProviderPrefix> { it.asn }.thenBy { it.cidr.network })
+                    providerId = providerId,
+                    prefixes = sortedPrefixes,
+                    candidateCount = sortedPrefixes.size.toLong() * samplesPerPrefix.toLong()
                 )
             }
             .filter { it.candidateCount > 0L }
