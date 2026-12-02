@@ -16,7 +16,7 @@ class ProviderPrefixDiscoveryTest {
                 IranPrefixDiscovery.parseIpv4("8.8.8.255")!!
             )
         )
-        val result = ProviderPrefixDiscovery.intersectWithIran(announced, iran)
+        val result = IranPrefixDiscovery.intersectWithIran(announced, iran)
         assertEquals(listOf("5.160.0.0/24"), result.map { it.asText() })
     }
 
@@ -47,8 +47,9 @@ class ProviderPrefixDiscoveryTest {
         assertEquals(2, first.candidates.count { it.providerId == "mci" })
         assertEquals(3, second.candidates.count { it.providerId == "irancell" })
         assertEquals(3, second.candidates.count { it.providerId == "mci" })
+        assertEquals(10L, first.totalCandidates)
         assertEquals(first.totalCandidates, second.totalCandidates)
-        assertEquals(first.nextOffset + 6L, second.nextOffset)
+        assertEquals(10L, second.nextOffset)
         assertFalse(second.complete)
 
         val finalBatch = ProviderPrefixDiscovery.sampleBatch(
