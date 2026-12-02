@@ -32,7 +32,7 @@ class ProviderPrefixDiscoveryTest {
         assertEquals(3L, batch.nextOffset)
     }
 
-    @Test fun samplesAreResumableAndDoNotMixProviders() {
+    @Test fun samplesAreBalancedAcrossProvidersAndRemainResumable() {
         val a = IranPrefixDiscovery.parseCidr("5.160.0.0/24")!!
         val b = IranPrefixDiscovery.parseCidr("5.161.0.0/24")!!
         val prefixes = listOf(
@@ -43,8 +43,10 @@ class ProviderPrefixDiscoveryTest {
         val second = ProviderPrefixDiscovery.sampleBatch(prefixes, 5, first.nextOffset, 6)
         assertEquals(4, first.candidates.size)
         assertEquals(6, second.candidates.size)
-        assertEquals(setOf("irancell"), first.candidates.map { it.providerId }.toSet())
-        assertEquals(setOf("irancell", "mci"), second.candidates.map { it.providerId }.toSet())
+        assertEquals(2, first.candidates.count { it.providerId == "irancell" })
+        assertEquals(2, first.candidates.count { it.providerId == "mci" })
+        assertEquals(3, second.candidates.count { it.providerId == "irancell" })
+        assertEquals(3, second.candidates.count { it.providerId == "mci" })
         assertTrue(second.complete)
     }
 }
