@@ -50,7 +50,7 @@ class ProviderPrefixDiscoveryTest {
         assertEquals(10L, first.totalCandidates)
         assertEquals(first.totalCandidates, second.totalCandidates)
         assertEquals(10L, second.nextOffset)
-        assertFalse(second.complete)
+        assertTrue(second.complete)
 
         val finalBatch = ProviderPrefixDiscovery.sampleBatch(
             prefixes, 5, second.nextOffset, IranPrefixDiscovery.MAX_BATCH_SIZE
