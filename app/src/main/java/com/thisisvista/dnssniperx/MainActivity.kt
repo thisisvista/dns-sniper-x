@@ -344,7 +344,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                 if (!isProviderDiscovering && !isCollecting && !isImporting && !isScanning && !isDohTesting && !isDotTesting) {
                     scope.launch {
                         isProviderDiscovering = true
-                        providerDiscoveryStatus = "Starting Network Discovery…"
+                        providerDiscoveryStatus = "Preparing Discovery… Please wait."
                         message = "Network Discovery is running. Existing DNS entries and scan history are not modified."
                         try {
                             val discovery = withContext(Dispatchers.IO) {
@@ -963,8 +963,8 @@ private fun HomeContent(
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(
-                                    if (report.completedAt == null) "Discovery session is still in progress"
-                                    else "Discovery batch sequence completed",
+                                    if (report.completedAt == null) "Discovery session is scanning ${report.scannedCount}/${report.candidateCount}"
+                                    else "Discovery scan complete",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
