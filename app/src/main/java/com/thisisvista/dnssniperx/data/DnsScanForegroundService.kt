@@ -34,6 +34,16 @@ class DnsScanForegroundService : Service() {
         const val EXTRA_RETRY_UNSUCCESSFUL = "retry_unsuccessful"
         const val EXTRA_SOURCE_FILTER = "source_filter"
         const val PREFERENCES = "dns_scan_runtime"
+
+        internal fun resolveSourceFilter(
+            requestedFilter: String?,
+            resumePrevious: Boolean,
+            savedFilter: String?
+        ): String {
+            return requestedFilter?.takeIf { it.isNotBlank() }
+                ?: if (resumePrevious) savedFilter?.takeIf { it.isNotBlank() } ?: "ALL"
+                else "ALL"
+        }
         private const val CHANNEL_ID = "dns_scan_channel"
         private const val NOTIFICATION_ID = 4107
     }
@@ -74,8 +84,11 @@ class DnsScanForegroundService : Service() {
                 val resumePrevious = state.getBoolean("paused", false)
                 val retry = if (resumePrevious) state.getBoolean("retry", false)
                     else intent.getBooleanExtra(EXTRA_RETRY_UNSUCCESSFUL, false)
-                val filter = if (resumePrevious) state.getString("source_filter", "ALL") ?: "ALL"
-                    else intent.getStringExtra(EXTRA_SOURCE_FILTER) ?: "ALL"
+                val filter = resolveSourceFilter(
+                    requestedFilter = intent.getStringExtra(EXTRA_SOURCE_FILTER),
+                    resumePrevious = resumePrevious,
+                    savedFilter = state.getString("source_filter", "ALL")
+                )
                 state.edit()
                     .putBoolean("retry", retry)
                     .putString("source_filter", filter)
