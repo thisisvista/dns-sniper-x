@@ -16,7 +16,7 @@ class ProviderPrefixDiscoveryTest {
                 IranPrefixDiscovery.parseIpv4("8.8.8.255")!!
             )
         )
-        val result = IranPrefixDiscovery.intersectWithIran(announced, iran)
+        val result = ProviderPrefixDiscovery.intersectWithIran(announced, iran)
         assertEquals(listOf("5.160.0.0/24"), result.map { it.asText() })
     }
 
