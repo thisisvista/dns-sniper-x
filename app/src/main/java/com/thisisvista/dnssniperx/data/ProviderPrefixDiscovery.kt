@@ -127,27 +127,60 @@ object ProviderPrefixDiscovery {
         require(samplesPerPrefix in 1..IranPrefixDiscovery.MAX_SAMPLES_PER_PREFIX)
         require(offset >= 0)
         require(batchSize in 1..IranPrefixDiscovery.MAX_BATCH_SIZE)
-        val eligible = prefixes.distinctBy { "${it.providerId}:${it.asn}:${it.cidr.asText()}" }
+        data class ProviderStream(
+            val providerId: String,
+            val prefixes: List<ProviderPrefix>,
+            val candidateCount: Long
+        )
+
+        // Interleave providers instead of exhausting the alphabetically first provider
+        // before any other provider gets a place in the batch.
+        val streams = prefixes.distinctBy { "${it.providerId}:${it.asn}:${it.cidr.asText()}" }
             .filter { it.cidr.prefixLength <= 30 && isPublic(it.cidr) }
-            .sortedWith(compareBy<ProviderPrefix> { it.providerId }.thenBy { it.asn }.thenBy { it.cidr.network })
-        val total = eligible.size.toLong() * samplesPerPrefix
-        if (offset >= total) return Batch(emptyList(), total, total, true)
-        val end = minOf(total, offset + batchSize)
-        val candidates = mutableListOf<Candidate>()
-        var cursor = 0L
-        for (prefix in eligible) {
-            for (sampleIndex in 0 until samplesPerPrefix) {
-                if (cursor >= offset && cursor < end) {
-                    candidates += Candidate(
-                        IranPrefixDiscovery.toIpv4(sampleAddress(prefix.cidr, sampleIndex, samplesPerPrefix)),
-                        prefix.cidr.asText(), prefix.providerId, prefix.asn
-                    )
-                }
-                cursor++
-                if (cursor >= end) break
+            .groupBy { it.providerId }
+            .toSortedMap()
+            .map { (providerId, providerPrefixes) ->
+                val sortedPrefixes = providerPrefixes.sortedWith(
+                    compareBy<ProviderPrefix> { it.asn }.thenBy { it.cidr.network }
+                )
+                ProviderStream(
+                    providerId = providerId,
+                    prefixes = sortedPrefixes,
+                    candidateCount = sortedPrefixes.size.toLong() * samplesPerPrefix.toLong()
+                )
             }
-            if (cursor >= end) break
+            .filter { it.candidateCount > 0L }
+
+        val total = streams.sumOf { it.candidateCount }
+        if (offset >= total || streams.isEmpty()) return Batch(emptyList(), total, total, true)
+        val end = minOf(total, offset + batchSize)
+        val maxProviderCount = streams.maxOf { it.candidateCount }
+
+        fun emittedBeforeRound(round: Long): Long =
+            streams.sumOf { minOf(it.candidateCount, round) }
+
+        fun candidateAt(globalIndex: Long): Candidate {
+            // Find the round in the provider-by-provider round-robin sequence.
+            var low = 0L
+            var high = maxProviderCount
+            while (low + 1L < high) {
+                val middle = low + (high - low) / 2L
+                if (emittedBeforeRound(middle) <= globalIndex) low = middle else high = middle
+            }
+            val round = low
+            val withinRound = (globalIndex - emittedBeforeRound(round)).toInt()
+            val stream = streams.asSequence().filter { it.candidateCount > round }.drop(withinRound).first()
+            val localIndex = round
+            val prefixIndex = (localIndex / samplesPerPrefix).toInt()
+            val sampleIndex = (localIndex % samplesPerPrefix).toInt()
+            val prefix = stream.prefixes[prefixIndex]
+            return Candidate(
+                IranPrefixDiscovery.toIpv4(sampleAddress(prefix.cidr, sampleIndex, samplesPerPrefix)),
+                prefix.cidr.asText(), prefix.providerId, prefix.asn
+            )
         }
+
+        val candidates = (offset until end).map(::candidateAt)
         return Batch(candidates.distinctBy { "${it.providerId}:${it.address}" }, end, total, end >= total)
     }
 
