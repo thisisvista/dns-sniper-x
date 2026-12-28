@@ -37,6 +37,7 @@ class DnsScanForegroundService : Service() {
         const val EXTRA_RETRY_UNSUCCESSFUL = "retry_unsuccessful"
         const val EXTRA_SOURCE_FILTER = "source_filter"
         const val PREFERENCES = "dns_scan_runtime"
+        const val KEY_SPEED_MODE = "speed_mode"
 
         internal fun resolveSourceFilter(
             requestedFilter: String?,
@@ -154,11 +155,15 @@ class DnsScanForegroundService : Service() {
                 var batchIndex = 0
 
                 while (true) {
+                    // Re-read per batch so a speed change applies to the next
+                    // batch; the mode is only a ceiling (see ScanResourcePolicy).
+                    val speedMode = ScanSpeedMode.fromName(state.getString(KEY_SPEED_MODE, null))
+                    val batchSize = ScanResourcePolicy.batchSize(speedMode)
                     val batch = dao.getPendingScanBatch(
                         retryUnsuccessful = retryUnsuccessful,
                         sourceFilter = sourceFilter,
                         afterId = lastId,
-                        limit = ScanResourcePolicy.MAX_SCAN_BATCH_SIZE
+                        limit = batchSize
                     )
                     if (batch.isEmpty()) break
                     lastId = batch.last().id
@@ -190,14 +195,14 @@ class DnsScanForegroundService : Service() {
                     val parallelism = ScanResourcePolicy.recommendedParallelism(
                         thermalStatus = thermalStatus,
                         batteryPercent = batteryPercent,
-                        powerSaveMode = powerManager.isPowerSaveMode
+                        powerSaveMode = powerManager.isPowerSaveMode,
+                        mode = speedMode
                     )
-                    val totalBatches = (total + ScanResourcePolicy.MAX_SCAN_BATCH_SIZE - 1) /
-                        ScanResourcePolicy.MAX_SCAN_BATCH_SIZE
+                    val totalBatches = (total + batchSize - 1) / batchSize
                     publishState(
                         true,
                         "${completedCounter.get()} / $total",
-                        "Scanning batch $batchIndex of $totalBatches… (parallelism $parallelism)"
+                        "Scanning batch $batchIndex of $totalBatches… (${speedMode.label}, parallelism $parallelism)"
                     )
 
                     DnsProbe.scan(batch, parallelism = parallelism) { result ->

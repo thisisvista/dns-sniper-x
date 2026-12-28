@@ -8,9 +8,9 @@ class DnsProbeTest {
         assertTrue(DnsProbe.normalizeParallelism(4) == 4)
     }
 
-    @Test fun fastScanConcurrencyIsCappedAtEight() {
-        assertTrue(DnsProbe.normalizeParallelism(8) == 8)
-        assertTrue(DnsProbe.normalizeParallelism(32) == 8)
+    @Test fun fastScanConcurrencyIsCappedAtTwelve() {
+        assertTrue(DnsProbe.normalizeParallelism(12) == 12)
+        assertTrue(DnsProbe.normalizeParallelism(32) == 12)
     }
 
     @Test fun scanConcurrencyNeverFallsBelowOne() {

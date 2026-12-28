@@ -27,7 +27,7 @@ data class ResolverScanResult(val resolverId: Long, val udp: ProbeResult, val tc
 object DnsProbe {
     private const val TIMEOUT_MS = 1_800
     private const val DEFAULT_PARALLEL_RESOLVERS = 4
-    private const val MAX_PARALLEL_RESOLVERS = 8
+    private const val MAX_PARALLEL_RESOLVERS = 12
     private const val MAX_BATCH_SIZE = 500
     private const val TEST_NAME = "example.com"
     private const val NXDOMAIN_TEST_SUFFIX = "dns-sniperx-check.invalid"

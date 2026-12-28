@@ -680,6 +680,20 @@ private fun HomeContent(
     var selectedDiscoveryProviders by rememberSaveable { mutableStateOf(ProviderPrefixDiscovery.asnSeeds.map { it.providerId }) }
     var selectedFilter by rememberSaveable { mutableStateOf("ALL") }
     var selectedScanSource by rememberSaveable { mutableStateOf("ALL") }
+    val scanPrefsContext = LocalContext.current
+    var scanSpeedMode by rememberSaveable {
+        mutableStateOf(
+            com.thisisvista.dnssniperx.data.ScanSpeedMode.fromName(
+                scanPrefsContext.getSharedPreferences(
+                    com.thisisvista.dnssniperx.data.DnsScanForegroundService.PREFERENCES,
+                    Context.MODE_PRIVATE
+                ).getString(
+                    com.thisisvista.dnssniperx.data.DnsScanForegroundService.KEY_SPEED_MODE,
+                    null
+                )
+            ).name
+        )
+    }
     var selectedNetworkType by rememberSaveable { mutableStateOf("ALL") }
     var selectedProviderLabel by rememberSaveable { mutableStateOf("ALL") }
     var fastestFirst by rememberSaveable { mutableStateOf(false) }
@@ -1045,6 +1059,43 @@ private fun HomeContent(
                 }
             }
         }
+        Text("Scan speed", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            com.thisisvista.dnssniperx.data.ScanSpeedMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = scanSpeedMode == mode.name,
+                    onClick = {
+                        scanSpeedMode = mode.name
+                        scanPrefsContext.getSharedPreferences(
+                            com.thisisvista.dnssniperx.data.DnsScanForegroundService.PREFERENCES,
+                            Context.MODE_PRIVATE
+                        ).edit()
+                            .putString(
+                                com.thisisvista.dnssniperx.data.DnsScanForegroundService.KEY_SPEED_MODE,
+                                mode.name
+                            )
+                            .apply()
+                    },
+                    enabled = !isScanning,
+                    modifier = Modifier.weight(1f),
+                    label = {
+                        Text(
+                            "${mode.label} · ${mode.workers}",
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                )
+            }
+        }
+        Text(
+            "Workers run in parallel. Heat, low battery, or power-save mode automatically lowers this.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Button(
             onClick = { onScan(false, selectedScanSource) },
             enabled = count > 0 && !isCollecting && !isProviderDiscovering && !isImporting,
