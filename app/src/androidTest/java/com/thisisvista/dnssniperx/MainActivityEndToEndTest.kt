@@ -42,8 +42,8 @@ class MainActivityEndToEndTest {
 
     @Test
     fun manualImportDeduplicatesAndPersistsToRoom() {
-        // Manual import now lives on the dedicated Collect tab.
-        composeRule.onNodeWithText("Collect").performClick()
+        // Manual import lives on the Scan tab (bottom navigation).
+        composeRule.onNodeWithText("Scan").performClick()
         val address = "198.51.100.77"
 
         composeRule.onNodeWithText("Or paste DNS addresses")

@@ -338,7 +338,7 @@ class E2eBatchForegroundService : Service() {
         val openIntent = Intent(this, MainActivity::class.java)
         val openPending = PendingIntent.getActivity(this, 22, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("DNS SniperX · E2E")
             .setContentText("$detail ($progress)")
             .setContentIntent(openPending)
