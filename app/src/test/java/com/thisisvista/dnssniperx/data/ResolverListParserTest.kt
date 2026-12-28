@@ -12,11 +12,11 @@ class ResolverListParserTest {
         assertEquals(5353, result[1].port)
     }
 
-    @Test fun parsesBracketedIpv6AndHostname() {
+    @Test fun parsesBracketedIpv6AndRejectsHostname() {
         val result = ResolverListParser.parse("[2001:db8::1]:5353\nresolver.example")
-        assertEquals(2, result.size)
+        assertEquals(1, result.size)
         assertEquals(5353, result[0].port)
-        assertEquals("resolver.example", result[1].address)
+        assertEquals("2001:db8::1", result[0].address)
     }
 
     @Test fun rejectsMalformedIpv6Addresses() {
@@ -129,22 +129,20 @@ class ResolverListParserTest {
         assertTrue(result.all { it.source == "whitedns-passed-raw" })
     }
 
-    @Test fun acceptsFullyQualifiedHostnamesWithTrailingDot() {
+    @Test fun rejectsHostnamesSoScanningNeverUsesSystemResolver() {
+        // F-03: hostnames would be resolved via the device/operator resolver.
         val result = ResolverListParser.parse(
-            "resolver.example.\ndns.google.,53,US"
+            "resolver.example.\ndns.google.,53,US\n1.1.1.1"
         )
-        assertEquals(2, result.size)
-        assertEquals("resolver.example.", result[0].address)
-        assertEquals("dns.google.", result[1].address)
-        assertTrue(result.all { it.port == 53 })
+        assertEquals(listOf("1.1.1.1"), result.map { it.address })
     }
 
-    @Test fun parsesCustomPortsForHostnamesAndPreservesExplicitEndpointPorts() {
+    @Test fun parsesCustomPortsAndPreservesExplicitEndpointPorts() {
         val result = ResolverListParser.parse(
-            "resolver.example,5353,US\n1.2.3.4:5354,53,IR"
+            "9.9.9.9,5353,US\n1.2.3.4:5354,53,IR"
         )
         assertEquals(2, result.size)
-        assertEquals("resolver.example", result[0].address)
+        assertEquals("9.9.9.9", result[0].address)
         assertEquals(5353, result[0].port)
         assertEquals("1.2.3.4", result[1].address)
         assertEquals(5354, result[1].port)

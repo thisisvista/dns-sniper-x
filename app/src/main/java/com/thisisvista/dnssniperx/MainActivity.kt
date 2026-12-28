@@ -93,6 +93,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.delay
 
+private const val MAX_IMPORT_CHARS = 32_000_000L
+private const val MAX_IMPORT_LINE_CHARS = 4_096
+
+/**
+ * F-25: without POST_NOTIFICATIONS, scan/E2E progress notifications (and
+ * their Pause actions) are hidden on Android 13+. Request it when the user
+ * actually starts a scan/E2E batch, not on launch: a permission dialog over
+ * the first screen is poor UX and blocks UI automation.
+ */
+internal fun requestNotificationPermissionIfNeeded(context: Context) {
+    val activity = context as? android.app.Activity ?: return
+    if (Build.VERSION.SDK_INT >= 33 &&
+        activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+    ) {
+        activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4107)
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -242,18 +261,31 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                 var inserted = 0
                 var processedLines = 0
                 try {
-                    val reader = context.contentResolver.openInputStream(uri)
-                        ?.bufferedReader()
-                        ?: error("Could not open the selected file.")
-                    reader.use { input ->
-                        input.lineSequence().chunked(500).forEach { lines ->
-                            processedLines += lines.size
-                            val parsed = ResolverListParser.parse(lines.joinToString("\n"), source = "txt-import")
-                            validCount += parsed.size
-                            if (parsed.isNotEmpty()) {
-                                inserted += dao.insertOrMergeSources(parsed)
-                            }
-                            importProgress = "Processed $processedLines lines; saved $inserted new DNS entries…"
+                    // F-05: read/parse off the Main thread, with size bounds.
+                    withContext(Dispatchers.IO) {
+                        val reader = context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader()
+                            ?: error("Could not open the selected file.")
+                        var totalChars = 0L
+                        reader.use { input ->
+                            input.lineSequence()
+                                .map { line ->
+                                    totalChars += line.length + 1
+                                    if (totalChars > MAX_IMPORT_CHARS) {
+                                        error("TXT file is too large (limit ${MAX_IMPORT_CHARS / 1_000_000} MB of text).")
+                                    }
+                                    line.take(MAX_IMPORT_LINE_CHARS)
+                                }
+                                .chunked(500).forEach { lines ->
+                                    processedLines += lines.size
+                                    val parsed = ResolverListParser.parse(lines.joinToString("\n"), source = "txt-import")
+                                    validCount += parsed.size
+                                    if (parsed.isNotEmpty()) {
+                                        inserted += dao.insertOrMergeSources(parsed)
+                                    }
+                                    val progressText = "Processed $processedLines lines; saved $inserted new DNS entries…"
+                                    withContext(Dispatchers.Main) { importProgress = progressText }
+                                }
                         }
                     }
                     val skipped = (validCount - inserted).coerceAtLeast(0)
@@ -536,6 +568,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                         scanIntent.putExtra(com.thisisvista.dnssniperx.data.DnsScanForegroundService.EXTRA_RETRY_UNSUCCESSFUL, retryUnsuccessful)
                         scanIntent.putExtra(com.thisisvista.dnssniperx.data.DnsScanForegroundService.EXTRA_SOURCE_FILTER, sourceFilter)
                         message = "Starting scan…"
+                        requestNotificationPermissionIfNeeded(context)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             context.startForegroundService(scanIntent)
                         } else {
@@ -656,6 +689,20 @@ private fun HomeContent(
     var selectedDiscoveryProviders by rememberSaveable { mutableStateOf(ProviderPrefixDiscovery.asnSeeds.map { it.providerId }) }
     var selectedFilter by rememberSaveable { mutableStateOf("ALL") }
     var selectedScanSource by rememberSaveable { mutableStateOf("ALL") }
+    val scanPrefsContext = LocalContext.current
+    var scanSpeedMode by rememberSaveable {
+        mutableStateOf(
+            com.thisisvista.dnssniperx.data.ScanSpeedMode.fromName(
+                scanPrefsContext.getSharedPreferences(
+                    com.thisisvista.dnssniperx.data.DnsScanForegroundService.PREFERENCES,
+                    Context.MODE_PRIVATE
+                ).getString(
+                    com.thisisvista.dnssniperx.data.DnsScanForegroundService.KEY_SPEED_MODE,
+                    null
+                )
+            ).name
+        )
+    }
     var selectedNetworkType by rememberSaveable { mutableStateOf("ALL") }
     var selectedProviderLabel by rememberSaveable { mutableStateOf("ALL") }
     var fastestFirst by rememberSaveable { mutableStateOf(false) }
@@ -1021,6 +1068,43 @@ private fun HomeContent(
                 }
             }
         }
+        Text("Scan speed", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            com.thisisvista.dnssniperx.data.ScanSpeedMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = scanSpeedMode == mode.name,
+                    onClick = {
+                        scanSpeedMode = mode.name
+                        scanPrefsContext.getSharedPreferences(
+                            com.thisisvista.dnssniperx.data.DnsScanForegroundService.PREFERENCES,
+                            Context.MODE_PRIVATE
+                        ).edit()
+                            .putString(
+                                com.thisisvista.dnssniperx.data.DnsScanForegroundService.KEY_SPEED_MODE,
+                                mode.name
+                            )
+                            .apply()
+                    },
+                    enabled = !isScanning,
+                    modifier = Modifier.weight(1f),
+                    label = {
+                        Text(
+                            "${mode.label} · ${mode.workers}",
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                )
+            }
+        }
+        Text(
+            "Workers run in parallel. Heat, low battery, or power-save mode automatically lowers this.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Button(
             onClick = { onScan(false, selectedScanSource) },
             enabled = count > 0 && !isCollecting && !isProviderDiscovering && !isImporting,

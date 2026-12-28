@@ -54,6 +54,14 @@ class SlipNetE2eExportFormatterTest {
         assertFalse(result.reportJson.contains("Wi-Fi\nHome"))
     }
 
+    @Test
+    fun redactedExportOmitsServerHostAndPublicKey() {
+        val result = SlipNetE2eExportFormatter.format(listOf(row()), redacted = true)
+        assertTrue(result.reportJson.contains("\"redacted\": true"))
+        assertFalse(result.reportJson.contains("tunnel.example.test"))
+        assertFalse(result.reportJson.contains("a".repeat(64)))
+    }
+
     private fun row(
         address: String = "1.1.1.1",
         port: Int = 53,

@@ -15,7 +15,13 @@ data class SlipNetE2eExportResult(
 )
 
 object SlipNetE2eExportFormatter {
-    fun format(rows: List<SlipNetE2eExportRow>): SlipNetE2eExportResult {
+    /**
+     * F-02: with [redacted] = true the report omits serverHost and the DNSTT
+     * public key. Together with a verified resolver those fields are enough
+     * for anyone to use the tunnel server, so the redacted form is the one
+     * that is safe to share.
+     */
+    fun format(rows: List<SlipNetE2eExportRow>, redacted: Boolean = false): SlipNetE2eExportResult {
         val eligible = rows.filter { row ->
             row.resolverPort == 53 &&
                 row.verificationMode == "FULL" &&
@@ -36,6 +42,7 @@ object SlipNetE2eExportFormatter {
             append("{\n")
             append("  \"schema\": \"dns-sniperx-slipnet-e2e-v1\",\n")
             append("  \"generatedAt\": ").append(System.currentTimeMillis()).append(",\n")
+            append("  \"redacted\": ").append(redacted).append(",\n")
             append("  \"records\": [")
             if (eligible.isNotEmpty()) append("\n")
             eligible.forEachIndexed { index, row ->
@@ -46,9 +53,9 @@ object SlipNetE2eExportFormatter {
                 append("      \"profile\": {\n")
                 append("        \"id\": ").append(json(row.profileId)).append(",\n")
                 append("        \"name\": ").append(json(row.profileName)).append(",\n")
-                append("        \"serverHost\": ").append(json(row.serverHost)).append(",\n")
+                append("        \"serverHost\": ").append(if (redacted) "null" else json(row.serverHost)).append(",\n")
                 append("        \"serverPort\": ").append(if (row.tunnelProtocol == "DNSTT") "null" else row.serverPort.toString()).append(",\n")
-                append("        \"dnsttServerPublicKey\": ").append(nullableJson(row.dnsttServerPublicKey)).append(",\n")
+                append("        \"dnsttServerPublicKey\": ").append(if (redacted) "null" else nullableJson(row.dnsttServerPublicKey)).append(",\n")
                 append("        \"slipstreamTlsServerName\": ").append(nullableJson(row.slipstreamTlsServerName)).append("\n")
                 append("      },\n")
                 append("      \"verification\": {\"status\": \"FULL_PASS\", \"strength\": \"FULL_HTTP\", \"mode\": \"FULL\", \"httpStatusCode\": ")

@@ -5,9 +5,12 @@ import java.net.InetAddress
 
 /**
  * Parses one resolver endpoint per line. Syntax validation only; no network test is performed.
+ *
+ * F-03: only IP literals are accepted. Hostnames are rejected so scanning never
+ * resolves a listed name through the device/operator resolver (which would leak
+ * the list and could return a hijacked address).
  */
 object ResolverListParser {
-    private val hostnamePattern = Regex("^(?=.{1,254}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.?$")
     private val ipv4Pattern = Regex("^(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}$")
     private val csvHeaderValues = setOf("ip", "ip_address", "address", "resolver", "dns", "nameserver", "name_server", "server", "host")
     // WhiteDNS detailed TXT reports use lines such as:
@@ -59,14 +62,11 @@ object ResolverListParser {
         } else if (endpoint.count { it == ':' } == 1) {
             address = endpoint.substringBefore(':')
             port = endpoint.substringAfter(':').toIntOrNull() ?: return null
-            val validIpv4 = isIpv4(address)
-            val validHostname = hostnamePattern.matches(address) && !address.matches(Regex("^[0-9.]+$"))
-            if (!validIpv4 && !validHostname) return null
+            if (!isIpv4(address)) return null
         } else {
             address = endpoint
             port = 53
-            if (!isIpv4(address) && !isIpv6(address) &&
-                (!hostnamePattern.matches(address) || address.matches(Regex("^[0-9.]+$")))) return null
+            if (!isIpv4(address) && !isIpv6(address)) return null
         }
 
         if (port !in 1..65535) return null

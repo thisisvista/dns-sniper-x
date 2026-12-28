@@ -6,7 +6,33 @@ import org.junit.Test
 
 class ScanResourcePolicyTest {
     @Test fun scanBatchSizeIsBoundedForFrequentThermalRechecks() {
-        assertEquals(10, ScanResourcePolicy.MAX_SCAN_BATCH_SIZE)
+        assertEquals(24, ScanResourcePolicy.MAX_SCAN_BATCH_SIZE)
+        assertEquals(4, ScanResourcePolicy.batchSize(ScanSpeedMode.ECO))
+        assertEquals(12, ScanResourcePolicy.batchSize(ScanSpeedMode.BALANCED))
+        assertEquals(24, ScanResourcePolicy.batchSize(ScanSpeedMode.FAST))
+    }
+    @Test fun fastModeUsesTwelveWorkersWhenCoolAndCharged() {
+        assertEquals(12, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 80, false, ScanSpeedMode.FAST))
+    }
+    @Test fun ecoModeCapsWorkersAtTwo() {
+        assertEquals(2, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 80, false, ScanSpeedMode.ECO))
+        assertEquals(2, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_LIGHT, 80, false, ScanSpeedMode.ECO))
+    }
+    @Test fun thermalStateCapsBelowFastCeiling() {
+        assertEquals(4, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_LIGHT, 80, false, ScanSpeedMode.FAST))
+        assertEquals(2, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_MODERATE, 80, false, ScanSpeedMode.FAST))
+        assertEquals(1, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_SEVERE, 80, false, ScanSpeedMode.FAST))
+    }
+    @Test fun batteryAndPowerSaveCapBelowFastCeiling() {
+        assertEquals(4, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 45, false, ScanSpeedMode.FAST))
+        assertEquals(2, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 30, false, ScanSpeedMode.FAST))
+        assertEquals(1, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 80, true, ScanSpeedMode.FAST))
+        assertEquals(1, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 15, false, ScanSpeedMode.FAST))
+    }
+    @Test fun speedModeParsingFallsBackToBalanced() {
+        assertEquals(ScanSpeedMode.FAST, ScanSpeedMode.fromName("FAST"))
+        assertEquals(ScanSpeedMode.BALANCED, ScanSpeedMode.fromName(null))
+        assertEquals(ScanSpeedMode.BALANCED, ScanSpeedMode.fromName("bogus"))
     }
     @Test fun coolDeviceWithHealthyBatteryUsesFastButBoundedMode() {
         assertEquals(6, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 80, false))

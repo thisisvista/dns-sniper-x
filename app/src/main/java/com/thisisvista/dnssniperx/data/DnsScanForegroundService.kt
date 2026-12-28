@@ -20,7 +20,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Owns long-running user-initiated DNS scans independently of the Activity/Compose
@@ -34,6 +37,7 @@ class DnsScanForegroundService : Service() {
         const val EXTRA_RETRY_UNSUCCESSFUL = "retry_unsuccessful"
         const val EXTRA_SOURCE_FILTER = "source_filter"
         const val PREFERENCES = "dns_scan_runtime"
+        const val KEY_SPEED_MODE = "speed_mode"
 
         internal fun resolveSourceFilter(
             requestedFilter: String?,
@@ -49,7 +53,8 @@ class DnsScanForegroundService : Service() {
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var scanJob: Job? = null
+    @Volatile private var scanJob: Job? = null
+    @Volatile private var latestStartId: Int = 0
     private val state by lazy {
         getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     }
@@ -63,6 +68,7 @@ class DnsScanForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         when (intent?.action) {
             ACTION_STOP -> {
                 state.edit()
@@ -120,8 +126,11 @@ class DnsScanForegroundService : Service() {
     }
 
     private fun launchScan(retryUnsuccessful: Boolean, sourceFilter: String) {
+        val previous = scanJob
         scanJob = serviceScope.launch {
-            var completed = 0
+            // F-01: never overlap a cancelling scan; wait for it to unwind first.
+            previous?.cancelAndJoin()
+            val completedCounter = AtomicInteger(0)
             var total = 0
             var pausedForThermal = false
             var diagnosticsDao: ResolverDao? = null
@@ -146,11 +155,15 @@ class DnsScanForegroundService : Service() {
                 var batchIndex = 0
 
                 while (true) {
+                    // Re-read per batch so a speed change applies to the next
+                    // batch; the mode is only a ceiling (see ScanResourcePolicy).
+                    val speedMode = ScanSpeedMode.fromName(state.getString(KEY_SPEED_MODE, null))
+                    val batchSize = ScanResourcePolicy.batchSize(speedMode)
                     val batch = dao.getPendingScanBatch(
                         retryUnsuccessful = retryUnsuccessful,
                         sourceFilter = sourceFilter,
                         afterId = lastId,
-                        limit = ScanResourcePolicy.MAX_SCAN_BATCH_SIZE
+                        limit = batchSize
                     )
                     if (batch.isEmpty()) break
                     lastId = batch.last().id
@@ -172,24 +185,24 @@ class DnsScanForegroundService : Service() {
                         state.edit().putBoolean("paused", true).apply()
                         publishState(
                             false,
-                            "$completed / $total",
+                            "${completedCounter.get()} / $total",
                             "Scan paused automatically because the device is critically hot. Let it cool, then resume."
                         )
-                        AppLogger.record(dao, applicationContext, "WARN", "dns-scan", "Scan paused because the device reached a critical thermal state", stage = "thermal-pause", identifier = "$completed/$total")
+                        AppLogger.record(dao, applicationContext, "WARN", "dns-scan", "Scan paused because the device reached a critical thermal state", stage = "thermal-pause", identifier = "${completedCounter.get()}/$total")
                         break
                     }
 
                     val parallelism = ScanResourcePolicy.recommendedParallelism(
                         thermalStatus = thermalStatus,
                         batteryPercent = batteryPercent,
-                        powerSaveMode = powerManager.isPowerSaveMode
+                        powerSaveMode = powerManager.isPowerSaveMode,
+                        mode = speedMode
                     )
-                    val totalBatches = (total + ScanResourcePolicy.MAX_SCAN_BATCH_SIZE - 1) /
-                        ScanResourcePolicy.MAX_SCAN_BATCH_SIZE
+                    val totalBatches = (total + batchSize - 1) / batchSize
                     publishState(
                         true,
-                        "$completed / $total",
-                        "Scanning batch $batchIndex of $totalBatches… (parallelism $parallelism)"
+                        "${completedCounter.get()} / $total",
+                        "Scanning batch $batchIndex of $totalBatches… (${speedMode.label}, parallelism $parallelism)"
                     )
 
                     DnsProbe.scan(batch, parallelism = parallelism) { result ->
@@ -225,19 +238,19 @@ class DnsScanForegroundService : Service() {
                             bestLatency = best,
                             note = DnsProbe.buildDiagnosticNote(result.udp.detail, result.tcp.detail)
                         )
-                        completed++
+                        val completedNow = completedCounter.incrementAndGet()
                         // Persist and refresh progress in small increments rather than
                         // writing preferences and updating the notification for every DNS.
-                        if (completed % 5 == 0 || completed == total) {
-                            publishState(true, "$completed / $total", "Scanning DNS…")
+                        if (completedNow % 5 == 0 || completedNow == total) {
+                            publishState(true, "${completedCounter.get()}Now / $total", "Scanning DNS…")
                         }
                     }
-                    publishState(true, "$completed / $total", "Scanning DNS…")
+                    publishState(true, "${completedCounter.get()} / $total", "Scanning DNS…")
                 }
 
                 if (!pausedForThermal) {
-                    publishState(false, "$completed / $total", "Scan complete: $completed DNS entries tested and saved.")
-                    AppLogger.record(dao, applicationContext, "INFO", "dns-scan", "DNS scan completed", stage = "complete", identifier = "$completed/$total")
+                    publishState(false, "${completedCounter.get()} / $total", "Scan complete: ${completedCounter.get()} DNS entries tested and saved.")
+                    AppLogger.record(dao, applicationContext, "INFO", "dns-scan", "DNS scan completed", stage = "complete", identifier = "${completedCounter.get()}/$total")
                 }
             } catch (cancelled: CancellationException) {
                 val pauseDetail = if (cancelled.message?.contains("time limit", ignoreCase = true) == true) {
@@ -245,18 +258,21 @@ class DnsScanForegroundService : Service() {
                 } else {
                     "Scan paused. Completed results are saved; resume to continue with the remaining DNS entries."
                 }
-                publishState(false, "$completed / $total", pauseDetail)
+                publishState(false, "${completedCounter.get()} / $total", pauseDetail)
                 if (cancelled.message?.contains("time limit", ignoreCase = true) == true) {
-                    diagnosticsDao?.let { AppLogger.record(it, applicationContext, "WARN", "dns-scan", "Scan paused by Android foreground-service time limit", stage = "service-timeout", identifier = "$completed/$total") }
+                    diagnosticsDao?.let { AppLogger.record(it, applicationContext, "WARN", "dns-scan", "Scan paused by Android foreground-service time limit", stage = "service-timeout", identifier = "${completedCounter.get()}/$total") }
                 }
                 throw cancelled
             } catch (exception: Exception) {
-                diagnosticsDao?.let { AppLogger.record(it, applicationContext, "ERROR", "dns-scan", "DNS scan failed", error = exception, stage = "scan", identifier = "$completed/$total") }
-                publishState(false, "$completed / $total", "Scan stopped: ${exception.message ?: "Unknown error"}. Completed results remain saved; you can retry.")
+                diagnosticsDao?.let { AppLogger.record(it, applicationContext, "ERROR", "dns-scan", "DNS scan failed", error = exception, stage = "scan", identifier = "${completedCounter.get()}/$total") }
+                publishState(false, "${completedCounter.get()} / $total", "Scan stopped: ${exception.message ?: "Unknown error"}. Completed results remain saved; you can retry.")
             } finally {
-                scanJob = null
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                // F-01: only the current job may tear the service down.
+                if (scanJob === currentCoroutineContext()[Job]) {
+                    scanJob = null
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(latestStartId)
+                }
             }
         }
     }

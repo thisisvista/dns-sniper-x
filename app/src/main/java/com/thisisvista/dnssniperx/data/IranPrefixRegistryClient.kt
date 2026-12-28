@@ -1,5 +1,7 @@
 package com.thisisvista.dnssniperx.data
 
+import com.thisisvista.dnssniperx.BuildConfig
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -40,7 +42,7 @@ object IranPrefixRegistryClient {
                         connectTimeout = CONNECT_TIMEOUT_MS
                         readTimeout = READ_TIMEOUT_MS
                         instanceFollowRedirects = false
-                        setRequestProperty("User-Agent", "DNS-SniperX/0.6 Android")
+                        setRequestProperty("User-Agent", "DNS-SniperX/${BuildConfig.VERSION_NAME} Android")
                         setRequestProperty("Accept", "text/plain")
                     }
                     try {
