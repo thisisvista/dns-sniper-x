@@ -199,6 +199,10 @@ class DnsScanForegroundService : Service() {
                         mode = speedMode
                     )
                     val totalBatches = (total + batchSize - 1) / batchSize
+                    state.edit()
+                        .putString("speed_mode_label", speedMode.label)
+                        .putInt("parallelism", parallelism)
+                        .apply()
                     publishState(
                         true,
                         "${completedCounter.get()} / $total",
@@ -239,10 +243,10 @@ class DnsScanForegroundService : Service() {
                             note = DnsProbe.buildDiagnosticNote(result.udp.detail, result.tcp.detail)
                         )
                         val completedNow = completedCounter.incrementAndGet()
-                        // Persist and refresh progress in small increments rather than
-                        // writing preferences and updating the notification for every DNS.
-                        if (completedNow % 5 == 0 || completedNow == total) {
-                            publishState(true, "${completedCounter.get()}Now / $total", "Scanning DNS…")
+                        // Refresh progress every second result: smooth numbers
+                        // without a prefs write + notification per DNS entry.
+                        if (completedNow % 2 == 0 || completedNow == total) {
+                            publishState(true, "$completedNow / $total", "Scanning DNS…")
                         }
                     }
                     publishState(true, "${completedCounter.get()} / $total", "Scanning DNS…")
@@ -333,7 +337,7 @@ class DnsScanForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("DNS SniperX scan")
             .setContentText("$message ($progress)")
             .setContentIntent(openPendingIntent)

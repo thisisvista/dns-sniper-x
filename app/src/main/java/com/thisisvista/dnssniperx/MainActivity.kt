@@ -146,6 +146,8 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
     var importedFileName by rememberSaveable { mutableStateOf("") }
     var importSummary by rememberSaveable { mutableStateOf("") }
     var isScanning by rememberSaveable { mutableStateOf(false) }
+    var scanSpeedLabel by rememberSaveable { mutableStateOf("") }
+    var scanParallelism by rememberSaveable { mutableStateOf(0) }
     var selectedTab by rememberSaveable { mutableStateOf("HOME") }
     var scanProgress by rememberSaveable { mutableStateOf("") }
     var isDohTesting by rememberSaveable { mutableStateOf(false) }
@@ -166,6 +168,10 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
             val running = scanState.getBoolean("running", false)
             val progress = scanState.getString("progress", "") ?: ""
             val status = scanState.getString("message", "") ?: ""
+            val speedLabel = scanState.getString("speed_mode_label", "") ?: ""
+            val parallelism = scanState.getInt("parallelism", 0)
+            if (scanSpeedLabel != speedLabel) scanSpeedLabel = speedLabel
+            if (scanParallelism != parallelism) scanParallelism = parallelism
             if (isScanning != running) isScanning = running
             if (scanProgress != progress) scanProgress = progress
             if (status.isNotBlank() && message != status) message = status
@@ -315,6 +321,37 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
         }
     }
 
+    val handleScan: (Boolean, String) -> Unit = { retryUnsuccessful, sourceFilter ->
+                val scanIntent = Intent(context, com.thisisvista.dnssniperx.data.DnsScanForegroundService::class.java)
+                try {
+                    if (isScanning) {
+                        scanIntent.action = com.thisisvista.dnssniperx.data.DnsScanForegroundService.ACTION_STOP
+                        context.startService(scanIntent)
+                        message = "Stopping DNS scan…"
+                    } else {
+                        scanIntent.action = com.thisisvista.dnssniperx.data.DnsScanForegroundService.ACTION_START
+                        scanIntent.putExtra(com.thisisvista.dnssniperx.data.DnsScanForegroundService.EXTRA_RETRY_UNSUCCESSFUL, retryUnsuccessful)
+                        scanIntent.putExtra(com.thisisvista.dnssniperx.data.DnsScanForegroundService.EXTRA_SOURCE_FILTER, sourceFilter)
+                        message = "Starting scan…"
+                        requestNotificationPermissionIfNeeded(context)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            context.startForegroundService(scanIntent)
+                        } else {
+                            context.startService(scanIntent)
+                        }
+                    }
+                } catch (exception: Exception) {
+                    message = "Could not start DNS scan: ${exception.message ?: exception.javaClass.simpleName}"
+                    scope.launch {
+                        AppLogger.record(
+                            dao, context, "ERROR", "scan-service",
+                            "Could not start DNS scan service", exception,
+                            stage = "start"
+                        )
+                    }
+                }
+            }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -342,11 +379,58 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                     }
                 }
                 Text("Discover · Test · Verify", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (isScanning || (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true))) {
+                    val parts = scanProgress.split("/")
+                    val done = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 0
+                    val total = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+                    val percent = if (total > 0) (done * 100 / total) else 0
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    if (isScanning) "Scanning" else "Paused",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    "%,d / %,d".format(done, total),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    buildString {
+                                        append("$percent%")
+                                        if (scanSpeedLabel.isNotBlank()) append(" · $scanSpeedLabel")
+                                        if (scanParallelism > 0) append(" · $scanParallelism workers")
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isScanning) {
+                                Button(onClick = { handleScan(false, "ALL") }) { Text("Pause") }
+                            }
+                        }
+                    }
+                }
             }
         },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = selectedTab != "SETTINGS", onClick = { selectedTab = "HOME" }, icon = { Text("⌂") }, label = { Text("Home") })
+                NavigationBarItem(selected = selectedTab == "HOME", onClick = { selectedTab = "HOME" }, icon = { Text("⌂") }, label = { Text("Home") })
+                NavigationBarItem(selected = selectedTab == "COLLECT", onClick = { selectedTab = "COLLECT" }, icon = { Text("◎") }, label = { Text("Scan") })
+                NavigationBarItem(selected = selectedTab == "RESULTS", onClick = { selectedTab = "RESULTS" }, icon = { Text("☰") }, label = { Text("Results") })
+                NavigationBarItem(selected = selectedTab == "E2E", onClick = { selectedTab = "E2E" }, icon = { Text("⇄") }, label = { Text("E2E") })
                 NavigationBarItem(selected = selectedTab == "SETTINGS", onClick = { selectedTab = "SETTINGS" }, icon = { Text("⚙") }, label = { Text("Settings") })
             }
         }
@@ -556,36 +640,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                     }
                 }
             },
-            onScan = { retryUnsuccessful, sourceFilter ->
-                val scanIntent = Intent(context, com.thisisvista.dnssniperx.data.DnsScanForegroundService::class.java)
-                try {
-                    if (isScanning) {
-                        scanIntent.action = com.thisisvista.dnssniperx.data.DnsScanForegroundService.ACTION_STOP
-                        context.startService(scanIntent)
-                        message = "Stopping DNS scan…"
-                    } else {
-                        scanIntent.action = com.thisisvista.dnssniperx.data.DnsScanForegroundService.ACTION_START
-                        scanIntent.putExtra(com.thisisvista.dnssniperx.data.DnsScanForegroundService.EXTRA_RETRY_UNSUCCESSFUL, retryUnsuccessful)
-                        scanIntent.putExtra(com.thisisvista.dnssniperx.data.DnsScanForegroundService.EXTRA_SOURCE_FILTER, sourceFilter)
-                        message = "Starting scan…"
-                        requestNotificationPermissionIfNeeded(context)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            context.startForegroundService(scanIntent)
-                        } else {
-                            context.startService(scanIntent)
-                        }
-                    }
-                } catch (exception: Exception) {
-                    message = "Could not start DNS scan: ${exception.message ?: exception.javaClass.simpleName}"
-                    scope.launch {
-                        AppLogger.record(
-                            dao, context, "ERROR", "scan-service",
-                            "Could not start DNS scan service", exception,
-                            stage = "start"
-                        )
-                    }
-                }
-            },
+            onScan = handleScan,
             onImportFile = { txtFilePicker.launch(arrayOf("text/plain", "text/*", "application/octet-stream")) },
             onExportHealthy = {
                 pendingExportMode = "HEALTHY"
@@ -772,26 +827,6 @@ private fun HomeContent(
             .padding(horizontal = horizontalPadding, vertical = if (compactLayout) 8.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (compactLayout) 9.dp else 12.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                listOf("HOME" to "Home", "COLLECT" to "Collect", "E2E" to "E2E", "RESULTS" to "Results").forEach { (key, label) ->
-                    FilterChip(
-                        selected = selectedTab == key,
-                        onClick = { onSelectedTabChange(key) },
-                        label = { Text(label) },
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                        border = null
-                    )
-                }
-            }
-        }
         if (selectedTab == "HOME") {
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -800,11 +835,12 @@ private fun HomeContent(
             Column(modifier = Modifier.padding(18.dp)) {
                 Text("Local DNS library", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(6.dp))
-                Text("$count DNS entries saved on this device.", style = MaterialTheme.typography.bodyMedium)
+                Text("%,d".format(count), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                Text("DNS entries saved on this device · %,d working".format(healthyCount), style = MaterialTheme.typography.bodyMedium)
             }
         }
         Button(onClick = { onSelectedTabChange("COLLECT") }, modifier = Modifier.fillMaxWidth()) {
-            Text("Start Collecting")
+            Text(if (isScanning) "View live scan" else "Start Collecting / Scanning")
         }
 
         Text("Live overview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -1119,11 +1155,17 @@ private fun HomeContent(
                 progress = { scanFraction },
                 modifier = Modifier.fillMaxWidth()
             )
+            Text(
+                "%,d / %,d".format(scanDone.toInt(), scanTotal.toInt()),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
             if (isScanning) {
-                Text("Scanning", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                Text("Batch · Scanning DNS: $message", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Scanning · ${(scanFraction * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Text("Paused · $scanProgress", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Paused · ${(scanFraction * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             }
         }
         Button(
@@ -1174,7 +1216,12 @@ private fun HomeContent(
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (isScanning) "Pause Scan" else if (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true)) "Resume Scan" else "Scan DNS (manual)") }
         if (isScanning || scanProgress.isNotBlank()) {
-            Text(if (isScanning) "Scanning · $scanProgress" else "Paused · $scanProgress", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            Text(
+                (if (isScanning) "Scanning · " else "Paused · ") + scanProgress,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
         Text("Export actions include all saved working DNS, not only manual entries.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = onExportHealthy, enabled = !isScanning && !isCollecting && !isProviderDiscovering && !isImporting, modifier = Modifier.fillMaxWidth()) { Text("Export working DNS as TXT") }
@@ -1265,7 +1312,26 @@ private fun HomeContent(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Text(formatResolverEndpoint(resolver.address, resolver.port), fontWeight = FontWeight.SemiBold)
+                        val working = resolver.udpStatus == "PASS" || resolver.tcpStatus == "PASS"
+                        val warning = !working && (resolver.udpStatus == "TRUNCATED" || resolver.tcpStatus == "TRUNCATED" || resolver.udpStatus == "NO_ANSWER" || resolver.tcpStatus == "NO_ANSWER")
+                        val bestLatency = listOfNotNull(
+                            resolver.udpLatencyMs.takeIf { resolver.udpStatus == "PASS" },
+                            resolver.tcpLatencyMs.takeIf { resolver.tcpStatus == "PASS" }
+                        ).minOrNull()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Text(
+                                (if (working) "🟢 " else if (warning) "🟡 " else "🔴 ") + formatResolverEndpoint(resolver.address, resolver.port),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (bestLatency != null) {
+                                Text("$bestLatency ms", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                         Text(
                             "UDP: ${friendlyProbeStatus(resolver.udpStatus)}${resolver.udpLatencyMs.takeIf { resolver.udpStatus == "PASS" }?.let { " • ${it} ms" } ?: ""}",
                             style = MaterialTheme.typography.bodySmall,
