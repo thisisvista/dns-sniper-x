@@ -96,18 +96,26 @@ import kotlinx.coroutines.delay
 private const val MAX_IMPORT_CHARS = 32_000_000L
 private const val MAX_IMPORT_LINE_CHARS = 4_096
 
+/**
+ * F-25: without POST_NOTIFICATIONS, scan/E2E progress notifications (and
+ * their Pause actions) are hidden on Android 13+. Request it when the user
+ * actually starts a scan/E2E batch, not on launch: a permission dialog over
+ * the first screen is poor UX and blocks UI automation.
+ */
+internal fun requestNotificationPermissionIfNeeded(context: Context) {
+    val activity = context as? android.app.Activity ?: return
+    if (Build.VERSION.SDK_INT >= 33 &&
+        activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+    ) {
+        activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4107)
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // F-25: without this, scan/E2E progress notifications (and their
-        // Pause actions) are hidden on Android 13+.
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4107)
-        }
         val database = ResolverDatabase.getInstance(applicationContext)
         val dao = database.resolverDao()
         val e2eHistoryDao = database.e2eHistoryDao()
@@ -560,6 +568,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                         scanIntent.putExtra(com.thisisvista.dnssniperx.data.DnsScanForegroundService.EXTRA_RETRY_UNSUCCESSFUL, retryUnsuccessful)
                         scanIntent.putExtra(com.thisisvista.dnssniperx.data.DnsScanForegroundService.EXTRA_SOURCE_FILTER, sourceFilter)
                         message = "Starting scan…"
+                        requestNotificationPermissionIfNeeded(context)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             context.startForegroundService(scanIntent)
                         } else {

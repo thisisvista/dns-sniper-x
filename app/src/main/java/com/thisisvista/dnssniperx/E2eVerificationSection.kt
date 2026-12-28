@@ -445,6 +445,7 @@ internal fun E2eVerificationSection(
                             .putExtra(com.thisisvista.dnssniperx.data.E2eBatchForegroundService.EXTRA_SERVER_PORT, savedDnsttProfile?.serverPort ?: 53)
                             .putExtra(com.thisisvista.dnssniperx.data.E2eBatchForegroundService.EXTRA_PUBLIC_KEY, publicKey.trim())
                             .putExtra(com.thisisvista.dnssniperx.data.E2eBatchForegroundService.EXTRA_SOURCE, dnsSource)
+                        requestNotificationPermissionIfNeeded(context)
                         context.startForegroundService(startIntent)
                         running = true
                         status = "BATCH_RUNNING"
