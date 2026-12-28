@@ -1,6 +1,8 @@
 package com.thisisvista.dnssniperx.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -62,10 +64,12 @@ object DnsProbe {
         }
     }
 
-    private fun probe(resolver: ResolverEntity, useTcp: Boolean): ProbeResult {
-        val started = System.nanoTime()
+    private suspend fun probe(resolver: ResolverEntity, useTcp: Boolean): ProbeResult {
         return try {
-            val address = InetAddress.getByName(resolver.address)
+            // F-03: IP literals only; never resolve a hostname via system DNS.
+            val address = parseIpLiteral(resolver.address)
+                ?: return ProbeResult("FAIL", detail = "Not an IP literal; hostnames are not scanned")
+            val started = System.nanoTime()
             val transactionId = Random.nextInt(0, 65_536)
             val query = DnsPacket.buildQuery(TEST_NAME, transactionId, includeEdns = true)
             val response = if (useTcp) tcpQuery(address, resolver.port, query)
@@ -78,8 +82,19 @@ object DnsProbe {
                 (validation.responseCode == 1 || validation.responseCode == 4 || validation.responseCode == 16)
             ) {
                 val legacyQuery = DnsPacket.buildQuery(TEST_NAME, Random.nextInt(0, 65_536), includeEdns = false)
-                val legacyResponse = if (useTcp) tcpQuery(address, resolver.port, legacyQuery)
+                val legacyStarted = System.nanoTime()
+                val legacyResponse = try {
+                    if (useTcp) tcpQuery(address, resolver.port, legacyQuery)
                     else udpQuery(address, resolver.port, legacyQuery)
+                } catch (_: SocketTimeoutException) {
+                    // F-07: the resolver did answer the EDNS query; do not
+                    // misclassify it as a plain timeout.
+                    return ProbeResult(
+                        "EDNS_REJECTED",
+                        detail = "EDNS rejected (RCODE ${validation.responseCode}); legacy retry timed out"
+                    )
+                }
+                val legacyLatencyMs = (System.nanoTime() - legacyStarted) / 1_000_000
                 val legacyValidation = DnsPacket.validateResponse(legacyQuery, legacyResponse)
                 val fallbackDetail = if (legacyValidation.status == "PASS") {
                     "EDNS was rejected (RCODE ${validation.responseCode}); legacy DNS query succeeded. ${legacyValidation.detail}"
@@ -88,7 +103,7 @@ object DnsProbe {
                 }
                 ProbeResult(
                     legacyValidation.status,
-                    (System.nanoTime() - started) / 1_000_000,
+                    legacyLatencyMs,
                     fallbackDetail
                 )
             } else {
@@ -99,11 +114,17 @@ object DnsProbe {
             if (!shouldRunExtendedDiagnostics(baseResult.status)) {
                 baseResult
             } else {
+                currentCoroutineContext().ensureActive()
                 val withEdnsDiagnostic = addEdnsPayloadDiagnostic(address, resolver.port, useTcp, baseResult)
+                currentCoroutineContext().ensureActive()
                 val withNxDomainDiagnostic = addNxDomainDiagnostic(address, resolver.port, useTcp, withEdnsDiagnostic)
+                currentCoroutineContext().ensureActive()
                 val withRecursionDiagnostic = addRecursionDiagnostic(address, resolver.port, useTcp, withNxDomainDiagnostic)
+                currentCoroutineContext().ensureActive()
                 addTxtDiagnostic(address, resolver.port, useTcp, withRecursionDiagnostic)
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: SocketTimeoutException) {
             ProbeResult("TIMEOUT", detail = "No DNS response before timeout")
         } catch (exception: Exception) {
@@ -116,14 +137,14 @@ object DnsProbe {
      * This is diagnostic only: a large response can be affected by path MTU,
      * fragmentation, filtering, or the resolver's own response policy.
      */
-    private fun addEdnsPayloadDiagnostic(
+    private suspend fun addEdnsPayloadDiagnostic(
         address: InetAddress,
         port: Int,
         useTcp: Boolean,
         base: ProbeResult
     ): ProbeResult {
         if (useTcp) return base
-        fun attempt(payloadSize: Int): DnsPacket.ResponseInfo? = try {
+        suspend fun attempt(payloadSize: Int): DnsPacket.ResponseInfo? = try {
             val query = DnsPacket.buildQuery(
                 "org",
                 Random.nextInt(0, 65_536),
@@ -134,6 +155,8 @@ object DnsProbe {
             )
             val response = udpQuery(address, port, query)
             DnsPacket.validateResponse(query, response)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             null
         }
@@ -162,7 +185,7 @@ object DnsProbe {
      * Verifies that the resolver can return a structurally valid TXT answer.
      * This is diagnostic only: TXT support is not required for every DNS use case.
      */
-    private fun addTxtDiagnostic(
+    private suspend fun addTxtDiagnostic(
         address: InetAddress, port: Int, useTcp: Boolean, base: ProbeResult
     ): ProbeResult {
         return try {
@@ -175,6 +198,8 @@ object DnsProbe {
                 else -> "TXT lookup ${info.status}: ${info.detail.take(100)}"
             }
             appendDiagnostic(base, diagnostic)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (exception: Exception) {
             appendDiagnostic(base, "TXT lookup unavailable: ${exception.message?.take(70) ?: "network error"}")
         }
@@ -183,7 +208,7 @@ object DnsProbe {
      * Records the resolver's RA/AA flags. RA advertises recursion availability;
      * it is not proof that arbitrary recursive lookups succeed.
      */
-    private fun addRecursionDiagnostic(
+    private suspend fun addRecursionDiagnostic(
         address: InetAddress, port: Int, useTcp: Boolean, base: ProbeResult
     ): ProbeResult {
         return try {
@@ -196,6 +221,8 @@ object DnsProbe {
                 else -> "RA flag not set; recursive service not confirmed"
             }
             appendDiagnostic(base, diagnostic)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (exception: Exception) {
             appendDiagnostic(base, "Recursion flag check unavailable: ${exception.message?.take(70) ?: "network error"}")
         }
@@ -206,21 +233,23 @@ object DnsProbe {
      * An unexpected positive answer is a warning signal for wildcard DNS or
      * possible response interception, not proof of malicious behavior.
      */
-    private fun addNxDomainDiagnostic(
+    private suspend fun addNxDomainDiagnostic(
         address: InetAddress, port: Int, useTcp: Boolean, base: ProbeResult
     ): ProbeResult {
         return try {
-            fun randomInvalidQuery(): DnsPacket.ResponseInfo {
+            suspend fun randomInvalidQuery(): DnsPacket.ResponseInfo {
                 val label = "x${Random.nextLong().toString(16)}"
                 val query = DnsPacket.buildQuery("$label.$NXDOMAIN_TEST_SUFFIX", Random.nextInt(0, 65_536), includeEdns = false)
                 val response = if (useTcp) tcpQuery(address, port, query) else udpQuery(address, port, query)
                 return DnsPacket.validateResponse(query, response)
             }
             val first = randomInvalidQuery()
-            val second = if (first.status == "PASS") { try { randomInvalidQuery() } catch (_: Exception) { null } } else null
-            val third = if (second?.status == "PASS") { try { randomInvalidQuery() } catch (_: Exception) { null } } else null
+            val second = if (first.status == "PASS") { try { randomInvalidQuery() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null } } else null
+            val third = if (second?.status == "PASS") { try { randomInvalidQuery() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null } } else null
             val diagnostic = classifyNxDomainResponses(first, second, third)
             appendDiagnostic(base, diagnostic)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (exception: Exception) {
             val diagnostic = "NXDOMAIN check unavailable: ${exception.message?.take(80) ?: "network error"}"
             appendDiagnostic(base, diagnostic)
@@ -271,8 +300,32 @@ object DnsProbe {
         first.responseCode == 0 -> "NXDOMAIN check inconclusive: NOERROR without an address"
         else -> "NXDOMAIN check inconclusive: RCODE ${first.responseCode}"
     }
-    private fun udpQuery(address: InetAddress, port: Int, query: ByteArray): ByteArray {
+    /** F-03: parse an IPv4/IPv6 literal without any DNS lookup. */
+    internal fun parseIpLiteral(value: String): InetAddress? {
+        val text = value.trim().removeSurrounding("[", "]")
+        if (text.contains(':')) {
+            if (text.contains('%')) return null
+            return try {
+                InetAddress.getByName(text).takeIf { it is java.net.Inet6Address }
+            } catch (_: Exception) { null }
+        }
+        val parts = text.split('.')
+        if (parts.size != 4) return null
+        val bytes = ByteArray(4)
+        for ((index, part) in parts.withIndex()) {
+            if (part.isEmpty() || part.length > 3 || !part.all { it.isDigit() }) return null
+            val octet = part.toIntOrNull() ?: return null
+            if (octet !in 0..255) return null
+            bytes[index] = octet.toByte()
+        }
+        return InetAddress.getByAddress(bytes)
+    }
+
+    private suspend fun udpQuery(address: InetAddress, port: Int, query: ByteArray): ByteArray {
         DatagramSocket().use { socket ->
+            // F-04: closing the socket unblocks receive() promptly on cancel.
+            val handler = currentCoroutineContext()[Job]?.invokeOnCompletion { cause -> if (cause is CancellationException) socket.close() }
+            try {
             socket.soTimeout = TIMEOUT_MS
             // Connect the UDP socket to the selected resolver. The OS then
             // filters datagrams from other source addresses/ports, preventing
@@ -282,11 +335,16 @@ object DnsProbe {
             val packet = DatagramPacket(ByteArray(4096), 4096)
             socket.receive(packet)
             return packet.data.copyOf(packet.length)
+            } finally {
+                handler?.dispose()
+            }
         }
     }
 
-    private fun tcpQuery(address: InetAddress, port: Int, query: ByteArray): ByteArray {
+    private suspend fun tcpQuery(address: InetAddress, port: Int, query: ByteArray): ByteArray {
         Socket().use { socket ->
+            val handler = currentCoroutineContext()[Job]?.invokeOnCompletion { cause -> if (cause is CancellationException) socket.close() }
+            try {
             socket.connect(InetSocketAddress(address, port), TIMEOUT_MS)
             socket.soTimeout = TIMEOUT_MS
             DataOutputStream(socket.getOutputStream()).apply {
@@ -298,6 +356,9 @@ object DnsProbe {
             val length = input.readUnsignedShort()
             if (length < 12 || length > 4096) error("Invalid DNS response length")
             return ByteArray(length).also { input.readFully(it) }
+            } finally {
+                handler?.dispose()
+            }
         }
     }
 }

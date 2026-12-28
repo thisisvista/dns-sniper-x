@@ -1,5 +1,7 @@
 package com.thisisvista.dnssniperx.data
 
+import com.thisisvista.dnssniperx.BuildConfig
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -184,7 +186,7 @@ object ResolverCollector {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "DNS-SniperX/0.3 Android")
+                setRequestProperty("User-Agent", "DNS-SniperX/${BuildConfig.VERSION_NAME} Android")
                 setRequestProperty("Accept", "text/plain,text/csv,*/*")
                 // Prefer compressed source payloads to reduce transfer time and radio use.
                 setRequestProperty("Accept-Encoding", "gzip")

@@ -22,8 +22,9 @@ android {
         applicationId = "com.thisisvista.dnssniperx"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.6.3"
+        // F-09: CI passes the release tag so versionName cannot drift from it.
+        versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 9
+        versionName = System.getenv("APP_VERSION_NAME")?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "0.6.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

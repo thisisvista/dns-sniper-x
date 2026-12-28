@@ -93,10 +93,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.delay
 
+private const val MAX_IMPORT_CHARS = 32_000_000L
+private const val MAX_IMPORT_LINE_CHARS = 4_096
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // F-25: without this, scan/E2E progress notifications (and their
+        // Pause actions) are hidden on Android 13+.
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4107)
+        }
         val database = ResolverDatabase.getInstance(applicationContext)
         val dao = database.resolverDao()
         val e2eHistoryDao = database.e2eHistoryDao()
@@ -242,18 +253,31 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                 var inserted = 0
                 var processedLines = 0
                 try {
-                    val reader = context.contentResolver.openInputStream(uri)
-                        ?.bufferedReader()
-                        ?: error("Could not open the selected file.")
-                    reader.use { input ->
-                        input.lineSequence().chunked(500).forEach { lines ->
-                            processedLines += lines.size
-                            val parsed = ResolverListParser.parse(lines.joinToString("\n"), source = "txt-import")
-                            validCount += parsed.size
-                            if (parsed.isNotEmpty()) {
-                                inserted += dao.insertOrMergeSources(parsed)
-                            }
-                            importProgress = "Processed $processedLines lines; saved $inserted new DNS entries…"
+                    // F-05: read/parse off the Main thread, with size bounds.
+                    withContext(Dispatchers.IO) {
+                        val reader = context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader()
+                            ?: error("Could not open the selected file.")
+                        var totalChars = 0L
+                        reader.use { input ->
+                            input.lineSequence()
+                                .map { line ->
+                                    totalChars += line.length + 1
+                                    if (totalChars > MAX_IMPORT_CHARS) {
+                                        error("TXT file is too large (limit ${MAX_IMPORT_CHARS / 1_000_000} MB of text).")
+                                    }
+                                    line.take(MAX_IMPORT_LINE_CHARS)
+                                }
+                                .chunked(500).forEach { lines ->
+                                    processedLines += lines.size
+                                    val parsed = ResolverListParser.parse(lines.joinToString("\n"), source = "txt-import")
+                                    validCount += parsed.size
+                                    if (parsed.isNotEmpty()) {
+                                        inserted += dao.insertOrMergeSources(parsed)
+                                    }
+                                    val progressText = "Processed $processedLines lines; saved $inserted new DNS entries…"
+                                    withContext(Dispatchers.Main) { importProgress = progressText }
+                                }
                         }
                     }
                     val skipped = (validCount - inserted).coerceAtLeast(0)

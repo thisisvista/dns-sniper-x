@@ -20,6 +20,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -50,8 +52,9 @@ class E2eBatchForegroundService : Service() {
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var batchJob: kotlinx.coroutines.Job? = null
-    private var heartbeatJob: kotlinx.coroutines.Job? = null
+    @Volatile private var batchJob: kotlinx.coroutines.Job? = null
+    @Volatile private var heartbeatJob: kotlinx.coroutines.Job? = null
+    @Volatile private var latestStartId: Int = 0
     private var batchWakeLock: PowerManager.WakeLock? = null
     private val prefs by lazy { getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     private val notifications by lazy { getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager }
@@ -62,6 +65,7 @@ class E2eBatchForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         when (intent?.action) {
             ACTION_PAUSE -> {
                 prefs.edit().putBoolean("service_pause_requested", true).apply()
@@ -89,7 +93,8 @@ class E2eBatchForegroundService : Service() {
                             delay(5_000)
                         }
                     }
-                    batchJob = serviceScope.launch { runBatch() }
+                    val previous = batchJob
+                    batchJob = serviceScope.launch { previous?.cancelAndJoin(); runBatch() }
                 }
                 return START_STICKY
             }
@@ -279,12 +284,15 @@ class E2eBatchForegroundService : Service() {
         } finally {
             registeredMonitor?.stop()
             wakeLock?.let { if (it.isHeld) it.release() }
-            batchWakeLock = null
-            heartbeatJob?.cancel()
-            heartbeatJob = null
-            batchJob = null
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            // F-01: only the current job may tear the service down.
+            if (batchJob === currentCoroutineContext()[kotlinx.coroutines.Job]) {
+                batchWakeLock = null
+                heartbeatJob?.cancel()
+                heartbeatJob = null
+                batchJob = null
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(latestStartId)
+            }
         }
     }
 

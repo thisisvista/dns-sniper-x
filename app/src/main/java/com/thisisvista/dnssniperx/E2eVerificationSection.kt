@@ -236,6 +236,29 @@ internal fun E2eVerificationSection(
         }
     }
 
+    val redactedReportExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) scope.launch {
+            exporting = true
+            try {
+                val rows = loadAllSlipNetE2eExportRows(historyDao)
+                val result = SlipNetE2eExportFormatter.format(rows, redacted = true)
+                check(result.exportedCount > 0) { "No FULL HTTP-verified DNSTT/VayDNS results are available yet." }
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                        it.write(result.reportJson)
+                    } ?: error("Could not create the selected file.")
+                }
+                exportMessage = "Exported share-safe (redacted) evidence for ${result.exportedCount} result(s); server host and public key omitted."
+            } catch (failure: Exception) {
+                exportMessage = failure.message ?: "Redacted E2E report export failed."
+            } finally {
+                exporting = false
+            }
+        }
+    }
+
     if (visible) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -504,11 +527,23 @@ internal fun E2eVerificationSection(
                 Text(if (exporting) "Preparing verified export…" else "Export FULL E2E DNS list for SlipNet")
             }
             OutlinedButton(
+                onClick = { redactedReportExport.launch("dns-sniperx-slipnet-e2e-report-redacted.json") },
+                enabled = !running && !exporting,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Export share-safe evidence (JSON, redacted)")
+            }
+            Text(
+                "Warning: the full JSON below contains your tunnel server host and DNSTT public key. Anyone holding it can use your tunnel server. Share the redacted export instead.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+            OutlinedButton(
                 onClick = { profileReportExport.launch("dns-sniperx-slipnet-e2e-report.json") },
                 enabled = !running && !exporting,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Export engine and profile evidence (JSON)")
+                Text("Export engine and profile evidence (JSON, includes server access)")
             }
             if (exportMessage.isNotBlank()) {
                 Text(exportMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
