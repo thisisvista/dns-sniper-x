@@ -1057,8 +1057,20 @@ private fun HomeContent(
                         Text(if (providerDiscoveryCanContinue) "Continue Discovery" else "Start Discovery")
                     }
                 }
-                if (providerDiscoveryStatus != "Not started") {
-                    Text(providerDiscoveryStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                // Fixed-height status area: reserved even when idle so starting
+                // discovery never shifts the layout.
+                Box(modifier = Modifier.fillMaxWidth().height(40.dp)) {
+                    Text(
+                        when {
+                            isProviderDiscovering ->
+                                "This can take up to 1 minute… please wait"
+                            providerDiscoveryStatus != "Not started" -> providerDiscoveryStatus
+                            else -> ""
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2
+                    )
                 }
                 if (discoveryReports.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
