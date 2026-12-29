@@ -42,6 +42,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -112,6 +113,47 @@ internal fun requestNotificationPermissionIfNeeded(context: Context) {
     ) {
         activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4107)
     }
+}
+
+/**
+ * Selectable chip with unmistakable state: selected = filled primary with
+ * onPrimary label; unselected = faded container, muted label and border,
+ * so the active choice (provider, source, speed, filter) is obvious.
+ */
+@Composable
+private fun SelectableFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    label: @Composable () -> Unit
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        label = label,
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            labelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f),
+            disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+            disabledSelectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = enabled,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+            selectedBorderColor = MaterialTheme.colorScheme.primary,
+            disabledBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+            disabledSelectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+            borderWidth = 1.dp,
+            selectedBorderWidth = 1.5.dp
+        )
+    )
 }
 
 class MainActivity : ComponentActivity() {
@@ -387,7 +429,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                     }
                 }
                 Text("Discover · Test · Verify", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (isScanning || (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true))) {
+                if (!isCollecting && (isScanning || (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true)))) {
                     val parts = scanProgress.split("/")
                     val done = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 0
                     val total = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
@@ -933,7 +975,7 @@ private fun HomeContent(
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Collect DNS Resources", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         ResolverCollector.sources.chunked(2).forEach { sourceRow ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 sourceRow.forEach { source ->
                     Row(
                         modifier = Modifier.weight(1f),
@@ -960,11 +1002,12 @@ private fun HomeContent(
         Button(
             onClick = { collectionStartCount = count; hasCollectedInSession = true; onCollect(selectedSourceIds.toSet()) },
             enabled = !isCollecting && !isImporting && !isScanning && selectedSourceIds.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().height(52.dp)
         ) {
-            if (isCollecting) {
-                Text("Fetching · ${maxOf(0, count - collectionStartCount)}")
-            } else Text("Collect Public DNS lists")
+            Text(
+                if (isCollecting) "Fetching · ${maxOf(0, count - collectionStartCount)} new" else "Collect Public DNS lists",
+                maxLines = 1, softWrap = false
+            )
         }
         // Fixed-height status line, always present: appearing/disappearing
         // text used to grow the card and shift the whole page (shaking).
@@ -1031,7 +1074,7 @@ private fun HomeContent(
                 Text("Choose providers to discover", style = MaterialTheme.typography.labelLarge)
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ProviderPrefixDiscovery.asnSeeds.forEach { provider ->
-                        FilterChip(
+                        SelectableFilterChip(
                             selected = provider.providerId in selectedDiscoveryProviders,
                             onClick = {
                                 selectedDiscoveryProviders = if (provider.providerId in selectedDiscoveryProviders) {
@@ -1136,7 +1179,7 @@ private fun HomeContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     filterRow.forEach { (key, label) ->
-                        FilterChip(
+                        SelectableFilterChip(
                             selected = selectedScanSource == key,
                             onClick = { selectedScanSource = key },
                             enabled = !isScanning,
@@ -1159,7 +1202,7 @@ private fun HomeContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             com.thisisvista.dnssniperx.data.ScanSpeedMode.entries.forEach { mode ->
-                FilterChip(
+                SelectableFilterChip(
                     selected = scanSpeedMode == mode.name,
                     onClick = {
                         scanSpeedMode = mode.name
@@ -1186,7 +1229,7 @@ private fun HomeContent(
             }
         }
         Text(
-            "Workers run in parallel. Heat, low battery, or power-save mode automatically lowers this.",
+            "Workers run in parallel. Heat, battery below 30%, or power-save mode automatically lowers this.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1251,7 +1294,11 @@ private fun HomeContent(
         ) {
             Text("Retry unsuccessful / warnings")
         }
-        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, minLines = 2, maxLines = 3)
+        // Fixed height: collect progress writes into this shared message
+        // and variable 2-3 line wrapping made the page jump while collecting.
+        Box(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+            Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, minLines = 3, maxLines = 3)
+        }
         }
         }
         }
@@ -1350,14 +1397,14 @@ private fun HomeContent(
                 "DNS_ERROR" to "DNS error", "NO_ANSWER" to "No answer", "TRUNCATED" to "Truncated",
                 "FAIL" to "Failed"
             ).forEach { (key, label) ->
-                FilterChip(selected = selectedFilter == key, onClick = { selectedFilter = key }, label = { Text(label) })
+                SelectableFilterChip(selected = selectedFilter == key, onClick = { selectedFilter = key }, label = { Text(label) })
             }
         }
         if (networkTypes.isNotEmpty()) {
             Text("Filter by network type", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (listOf("ALL") + networkTypes).forEach { type ->
-                    FilterChip(selected = selectedNetworkType == type, onClick = { selectedNetworkType = type }, label = { Text(if (type == "ALL") "All networks" else type) })
+                    SelectableFilterChip(selected = selectedNetworkType == type, onClick = { selectedNetworkType = type }, label = { Text(if (type == "ALL") "All networks" else type) })
                 }
             }
         }
@@ -1365,11 +1412,11 @@ private fun HomeContent(
             Text("Filter by provider label", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (listOf("ALL") + providerLabels).forEach { provider ->
-                    FilterChip(selected = selectedProviderLabel == provider, onClick = { selectedProviderLabel = provider }, label = { Text(if (provider == "ALL") "All providers" else provider) })
+                    SelectableFilterChip(selected = selectedProviderLabel == provider, onClick = { selectedProviderLabel = provider }, label = { Text(if (provider == "ALL") "All providers" else provider) })
                 }
             }
         }
-        FilterChip(selected = fastestFirst, onClick = { fastestFirst = !fastestFirst }, label = { Text(if (fastestFirst) "Fastest first" else "Best overall first") })
+        SelectableFilterChip(selected = fastestFirst, onClick = { fastestFirst = !fastestFirst }, label = { Text(if (fastestFirst) "Fastest first" else "Best overall first") })
         Text("${matchingCount} matching DNS entries", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (count == 0) {
             Text("No DNS addresses saved yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1597,7 +1644,7 @@ private fun DiagnosticsLogsSection(dao: ResolverDao, onExport: () -> Unit, onCle
                 OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Search logs") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     listOf("ALL" to "All", "ERROR" to "Errors", "WARN" to "Warnings", "INFO" to "Info").forEach { (value, label) ->
-                        FilterChip(selected = filter == value, onClick = { filter = value }, label = { Text(label) })
+                        SelectableFilterChip(selected = filter == value, onClick = { filter = value }, label = { Text(label) })
                     }
                 }
                 if (filtered.isEmpty()) Text("No matching diagnostic logs.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

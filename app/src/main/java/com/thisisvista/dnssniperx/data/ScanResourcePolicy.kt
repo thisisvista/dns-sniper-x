@@ -29,12 +29,12 @@ object ScanResourcePolicy {
         // Unknown battery readings are treated conservatively.
         if (powerSaveMode || batteryPercent !in 21..100) return 1
 
+        // Battery only caps below 30%; at 30%+ the mode ceiling applies.
         val adaptive = when {
             thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE -> 1
             thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE -> 2
-            batteryPercent in 21..35 -> 2
+            batteryPercent < 30 -> 2
             thermalStatus == PowerManager.THERMAL_STATUS_LIGHT -> 4
-            batteryPercent in 36..50 -> 4
             else -> mode.workers
         }
         return minOf(adaptive, mode.workers)
@@ -60,9 +60,8 @@ object ScanResourcePolicy {
             batteryPercent <= 20 -> "battery low ($batteryPercent%)"
             thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE -> "device very hot"
             thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE -> "device hot"
-            batteryPercent in 21..35 -> "battery low ($batteryPercent%)"
+            batteryPercent < 30 -> "battery low ($batteryPercent%)"
             thermalStatus == PowerManager.THERMAL_STATUS_LIGHT -> "device warming up"
-            batteryPercent in 36..50 -> "battery below 50% ($batteryPercent%)"
             else -> null
         }
     }
