@@ -39,4 +39,31 @@ object ScanResourcePolicy {
         }
         return minOf(adaptive, mode.workers)
     }
+
+    /**
+     * Why [recommendedParallelism] is below the mode ceiling, for display
+     * only; null when the full ceiling is in use. Mirrors the caps above
+     * in the same order so the explanation matches the applied limit.
+     */
+    fun capReason(
+        thermalStatus: Int,
+        batteryPercent: Int,
+        powerSaveMode: Boolean,
+        mode: ScanSpeedMode = ScanSpeedMode.DEFAULT
+    ): String? {
+        if (recommendedParallelism(thermalStatus, batteryPercent, powerSaveMode, mode) >= mode.workers) {
+            return null
+        }
+        return when {
+            powerSaveMode -> "power-save mode is on"
+            batteryPercent !in 0..100 -> "battery level unknown"
+            batteryPercent <= 20 -> "battery low ($batteryPercent%)"
+            thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE -> "device very hot"
+            thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE -> "device hot"
+            batteryPercent in 21..35 -> "battery low ($batteryPercent%)"
+            thermalStatus == PowerManager.THERMAL_STATUS_LIGHT -> "device warming up"
+            batteryPercent in 36..50 -> "battery below 50% ($batteryPercent%)"
+            else -> null
+        }
+    }
 }

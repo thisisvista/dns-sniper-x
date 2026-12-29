@@ -44,11 +44,12 @@ internal fun DnsttProfileSection(dao: ResolverDao) {
     val scope = rememberCoroutineScope()
 
     var profileName by rememberSaveable { mutableStateOf("My DNSTT server") }
-    var serverHost by rememberSaveable { mutableStateOf("dns.ilovenella.dpdns.org") }
+    var serverHost by rememberSaveable { mutableStateOf("") }
     var serverPort by rememberSaveable { mutableStateOf("53") }
-    var publicKey by rememberSaveable {
-        mutableStateOf("4eacd13c0de06b3c61fc35102ca3de9e34ea761ed23f4d48bd427ae40b7ef73c")
-    }
+    // No bundled domain/key defaults: fields start empty and only a saved
+    // profile (loaded below) fills them, so a fresh install can never
+    // silently point at someone else's DNSTT server.
+    var publicKey by rememberSaveable { mutableStateOf("") }
     var loadedProfileId by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("Enter your DNSTT server details and save the profile.") }
     var saving by rememberSaveable { mutableStateOf(false) }

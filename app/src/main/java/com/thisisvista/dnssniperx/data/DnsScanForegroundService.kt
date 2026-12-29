@@ -199,9 +199,17 @@ class DnsScanForegroundService : Service() {
                         mode = speedMode
                     )
                     val totalBatches = (total + batchSize - 1) / batchSize
+                    val capReason = ScanResourcePolicy.capReason(
+                        thermalStatus = thermalStatus,
+                        batteryPercent = batteryPercent,
+                        powerSaveMode = powerManager.isPowerSaveMode,
+                        mode = speedMode
+                    )
                     state.edit()
                         .putString("speed_mode_label", speedMode.label)
                         .putInt("parallelism", parallelism)
+                        .putInt("speed_mode_workers", speedMode.workers)
+                        .putString("parallelism_cap_reason", capReason ?: "")
                         .apply()
                     publishState(
                         true,

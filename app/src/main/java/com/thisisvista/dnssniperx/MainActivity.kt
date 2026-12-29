@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -148,6 +150,8 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
     var isScanning by rememberSaveable { mutableStateOf(false) }
     var scanSpeedLabel by rememberSaveable { mutableStateOf("") }
     var scanParallelism by rememberSaveable { mutableStateOf(0) }
+    var scanModeWorkers by rememberSaveable { mutableStateOf(0) }
+    var scanCapReason by rememberSaveable { mutableStateOf("") }
     var selectedTab by rememberSaveable { mutableStateOf("HOME") }
     var scanProgress by rememberSaveable { mutableStateOf("") }
     var isDohTesting by rememberSaveable { mutableStateOf(false) }
@@ -170,8 +174,12 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
             val status = scanState.getString("message", "") ?: ""
             val speedLabel = scanState.getString("speed_mode_label", "") ?: ""
             val parallelism = scanState.getInt("parallelism", 0)
+            val modeWorkers = scanState.getInt("speed_mode_workers", 0)
+            val capReason = scanState.getString("parallelism_cap_reason", "") ?: ""
             if (scanSpeedLabel != speedLabel) scanSpeedLabel = speedLabel
             if (scanParallelism != parallelism) scanParallelism = parallelism
+            if (scanModeWorkers != modeWorkers) scanModeWorkers = modeWorkers
+            if (scanCapReason != capReason) scanCapReason = capReason
             if (isScanning != running) isScanning = running
             if (scanProgress != progress) scanProgress = progress
             if (status.isNotBlank() && message != status) message = status
@@ -411,10 +419,17 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                                     buildString {
                                         append("$percent%")
                                         if (scanSpeedLabel.isNotBlank()) append(" · $scanSpeedLabel")
-                                        if (scanParallelism > 0) append(" · $scanParallelism workers")
+                                        if (scanParallelism > 0) {
+                                            append(" · $scanParallelism")
+                                            if (scanModeWorkers > scanParallelism) append(" of $scanModeWorkers")
+                                            append(" workers")
+                                        }
+                                        if (scanCapReason.isNotBlank()) append(" · capped: $scanCapReason")
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    minLines = 2,
+                                    maxLines = 2
                                 )
                             }
                             if (isScanning) {
@@ -510,6 +525,10 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
             importSummary = importSummary,
             isScanning = isScanning,
             scanProgress = scanProgress,
+            scanSpeedLabel = scanSpeedLabel,
+            scanParallelism = scanParallelism,
+            scanModeWorkers = scanModeWorkers,
+            scanCapReason = scanCapReason,
             isDohTesting = isDohTesting,
             dohResults = dohResults,
             isDotTesting = isDotTesting,
@@ -721,6 +740,10 @@ private fun HomeContent(
     importSummary: String,
     isScanning: Boolean,
     scanProgress: String,
+    scanSpeedLabel: String,
+    scanParallelism: Int,
+    scanModeWorkers: Int,
+    scanCapReason: String,
     isDohTesting: Boolean,
     dohResults: List<DohProbeResult>,
     onTestDoh: () -> Unit,
@@ -786,7 +809,8 @@ private fun HomeContent(
 
     LaunchedEffect(selectedTab, selectedFilter, resolverSearch, selectedNetworkType, selectedProviderLabel, fastestFirst, resolverRefreshToken) {
         isLoadingResolvers = true
-        resolvers = emptyList()
+        // Keep the previous list on screen while reloading; clearing it on
+        // every database invalidation during a scan made Results shake.
         try {
             resolvers = dao.getResolverPage(
                 statusFilter = selectedFilter,
@@ -845,12 +869,12 @@ private fun HomeContent(
 
         Text("Live overview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         val overviewItems = listOf(
-            "Saved" to count,
-            "Working" to healthyCount,
-            "UDP pass" to udpPassCount,
-            "TCP pass" to tcpPassCount,
-            "Untested" to untestedCount,
-            "Warnings" to warningCount
+            Triple("Saved", count, "DNS in your library"),
+            Triple("Working", healthyCount, "Answered UDP or TCP"),
+            Triple("UDP pass", udpPassCount, "Answered on UDP"),
+            Triple("TCP pass", tcpPassCount, "Answered on TCP"),
+            Triple("Untested", untestedCount, "Not scanned yet"),
+            Triple("Warnings", warningCount, "Partial or no answer")
         )
         val overviewColumns = if (compactLayout) 2 else 3
         overviewItems.chunked(overviewColumns).forEach { rowItems ->
@@ -858,9 +882,9 @@ private fun HomeContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                rowItems.forEach { (label, value) ->
+                rowItems.forEach { (label, value, description) ->
                     Card(
-                        modifier = Modifier.weight(1f).padding(bottom = 2.dp),
+                        modifier = Modifier.weight(1f).padding(bottom = 2.dp).heightIn(min = 96.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                     ) {
                         Column(
@@ -881,6 +905,13 @@ private fun HomeContent(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
+                            )
+                            Text(
+                                description,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                minLines = 2,
+                                maxLines = 2
                             )
                         }
                     }
@@ -935,13 +966,19 @@ private fun HomeContent(
                 Text("Fetching · ${maxOf(0, count - collectionStartCount)}")
             } else Text("Collect Public DNS lists")
         }
-        if (isCollecting || hasCollectedInSession) {
+        // Fixed-height status line, always present: appearing/disappearing
+        // text used to grow the card and shift the whole page (shaking).
+        Box(modifier = Modifier.fillMaxWidth().height(28.dp)) {
             Text(
-                if (isCollecting) "${maxOf(0, count - collectionStartCount)} new · $count saved"
-                else "${maxOf(0, count - collectionStartCount)} collected · $count total saved",
+                when {
+                    isCollecting -> "${maxOf(0, count - collectionStartCount)} new · $count saved"
+                    hasCollectedInSession -> "${maxOf(0, count - collectionStartCount)} collected · $count total saved"
+                    else -> "Ready to collect"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
             )
         }
         OutlinedButton(
@@ -1020,8 +1057,20 @@ private fun HomeContent(
                         Text(if (providerDiscoveryCanContinue) "Continue Discovery" else "Start Discovery")
                     }
                 }
-                if (providerDiscoveryStatus != "Not started") {
-                    Text(providerDiscoveryStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                // Fixed-height status area: reserved even when idle so starting
+                // discovery never shifts the layout.
+                Box(modifier = Modifier.fillMaxWidth().height(40.dp)) {
+                    Text(
+                        when {
+                            isProviderDiscovering ->
+                                "This can take up to 1 minute… please wait"
+                            providerDiscoveryStatus != "Not started" -> providerDiscoveryStatus
+                            else -> ""
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2
+                    )
                 }
                 if (discoveryReports.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
@@ -1146,6 +1195,10 @@ private fun HomeContent(
             enabled = count > 0 && !isCollecting && !isProviderDiscovering && !isImporting,
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (isScanning) "Pause Scan" else if (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true)) "Resume Scan" else "Scan DNS (TCP, UDP)") }
+        // Reserved progress area: fixed height whether idle or scanning, so
+        // starting a scan does not push the rest of the page down.
+        Box(modifier = Modifier.fillMaxWidth().height(118.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (isScanning || (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true))) {
             val scanParts = scanProgress.split("/")
             val scanDone = scanParts.getOrNull(0)?.trim()?.toFloatOrNull() ?: 0f
@@ -1161,12 +1214,35 @@ private fun HomeContent(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
-            if (isScanning) {
-                Text("Scanning · ${(scanFraction * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                Text("Paused · ${(scanFraction * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-            }
+            Text(
+                buildString {
+                    append(if (isScanning) "Scanning" else "Paused")
+                    append(" · ${(scanFraction * 100).toInt()}%")
+                    if (scanSpeedLabel.isNotBlank()) append(" · $scanSpeedLabel")
+                    if (scanParallelism > 0) {
+                        append(" · $scanParallelism")
+                        if (scanModeWorkers > scanParallelism) append(" of $scanModeWorkers")
+                        append(" workers")
+                    }
+                    if (scanCapReason.isNotBlank()) append(" · capped: $scanCapReason")
+                },
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                minLines = 2,
+                maxLines = 2
+            )
+        } else {
+            Text("Ready", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(
+                "Progress and worker count appear here during the scan.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                minLines = 2,
+                maxLines = 2
+            )
+        }
+        }
         }
         Button(
             onClick = { onScan(true, selectedScanSource) },
@@ -1175,7 +1251,7 @@ private fun HomeContent(
         ) {
             Text("Retry unsuccessful / warnings")
         }
-        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, minLines = 2, maxLines = 3)
         }
         }
         }
@@ -1215,12 +1291,15 @@ private fun HomeContent(
             enabled = manualResolverCount > 0 && !isCollecting && !isImporting,
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (isScanning) "Pause Scan" else if (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true)) "Resume Scan" else "Scan DNS (manual)") }
-        if (isScanning || scanProgress.isNotBlank()) {
+        Box(modifier = Modifier.fillMaxWidth().height(32.dp)) {
             Text(
-                (if (isScanning) "Scanning · " else "Paused · ") + scanProgress,
+                if (isScanning || scanProgress.isNotBlank())
+                    (if (isScanning) "Scanning · " else "Paused · ") + scanProgress
+                else "Manual scan ready",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1
             )
         }
         Text("Export actions include all saved working DNS, not only manual entries.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1355,8 +1434,10 @@ private fun HomeContent(
                     }
                 }
             }
-            if (isLoadingResolvers) {
-                CircularProgressIndicator(modifier = Modifier.height(22.dp), strokeWidth = 2.dp)
+            Box(modifier = Modifier.fillMaxWidth().height(26.dp)) {
+                if (isLoadingResolvers) {
+                    CircularProgressIndicator(modifier = Modifier.height(22.dp), strokeWidth = 2.dp)
+                }
             }
             if (resolvers.size < matchingCount) {
                 Text("Showing ${resolvers.size} of ${matchingCount} matching entries.", style = MaterialTheme.typography.bodySmall)
