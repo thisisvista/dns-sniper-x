@@ -2,6 +2,7 @@ package com.thisisvista.dnssniperx.data
 
 import android.os.PowerManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ScanResourcePolicyTest {
@@ -72,5 +73,26 @@ class ScanResourcePolicyTest {
     }
     @Test fun mediumBatteryKeepsBalancedConcurrency() {
         assertEquals(4, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 45, false))
+    }
+    @Test fun capReasonExplainsBatteryCap() {
+        assertEquals(
+            "battery low (33%)",
+            ScanResourcePolicy.capReason(PowerManager.THERMAL_STATUS_NONE, 33, false, ScanSpeedMode.FAST)
+        )
+    }
+    @Test fun capReasonExplainsHeatAndPowerSave() {
+        assertEquals(
+            "device hot",
+            ScanResourcePolicy.capReason(PowerManager.THERMAL_STATUS_MODERATE, 80, false, ScanSpeedMode.FAST)
+        )
+        assertEquals(
+            "power-save mode is on",
+            ScanResourcePolicy.capReason(PowerManager.THERMAL_STATUS_NONE, 80, true, ScanSpeedMode.FAST)
+        )
+    }
+    @Test fun capReasonIsNullAtFullCeiling() {
+        assertNull(ScanResourcePolicy.capReason(PowerManager.THERMAL_STATUS_NONE, 80, false, ScanSpeedMode.FAST))
+        // Eco ceiling is 2, so a cap of 2 is not a reduction.
+        assertNull(ScanResourcePolicy.capReason(PowerManager.THERMAL_STATUS_MODERATE, 80, false, ScanSpeedMode.ECO))
     }
 }
