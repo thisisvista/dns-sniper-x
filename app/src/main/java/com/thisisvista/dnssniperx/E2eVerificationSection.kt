@@ -284,7 +284,13 @@ internal fun E2eVerificationSection(
                             context.getSharedPreferences("e2e_device_dns", Context.MODE_PRIVATE).edit().putString("source", key).apply()
                         }
                     )
-                    Text(label, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (dnsSource == key) FontWeight.Bold else FontWeight.Normal,
+                        color = if (dnsSource == key) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    )
                 }
             }
             if (dnsSource == "DEVICE") {

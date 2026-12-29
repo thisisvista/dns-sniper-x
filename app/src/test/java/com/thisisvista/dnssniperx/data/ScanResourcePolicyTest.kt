@@ -25,8 +25,9 @@ class ScanResourcePolicyTest {
         assertEquals(1, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_SEVERE, 80, false, ScanSpeedMode.FAST))
     }
     @Test fun batteryAndPowerSaveCapBelowFastCeiling() {
-        assertEquals(4, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 45, false, ScanSpeedMode.FAST))
-        assertEquals(2, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 30, false, ScanSpeedMode.FAST))
+        assertEquals(12, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 45, false, ScanSpeedMode.FAST))
+        assertEquals(12, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 30, false, ScanSpeedMode.FAST))
+        assertEquals(2, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 29, false, ScanSpeedMode.FAST))
         assertEquals(1, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 80, true, ScanSpeedMode.FAST))
         assertEquals(1, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 15, false, ScanSpeedMode.FAST))
     }
@@ -62,8 +63,9 @@ class ScanResourcePolicyTest {
     @Test fun lowBatteryUsesMinimumConcurrency() {
         assertEquals(1, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 15, false))
     }
-    @Test fun mediumBatteryReducesConcurrency() {
-        assertEquals(2, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 30, false))
+    @Test fun batteryAtThirtyDoesNotCap() {
+        assertEquals(6, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 30, false))
+        assertEquals(2, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 29, false))
     }
     @Test fun unknownBatteryLevelUsesMinimumConcurrency() {
         assertEquals(1, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, -1, false))
@@ -72,12 +74,12 @@ class ScanResourcePolicyTest {
         assertEquals(1, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 101, false))
     }
     @Test fun mediumBatteryKeepsBalancedConcurrency() {
-        assertEquals(4, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 45, false))
+        assertEquals(6, ScanResourcePolicy.recommendedParallelism(PowerManager.THERMAL_STATUS_NONE, 45, false))
     }
     @Test fun capReasonExplainsBatteryCap() {
         assertEquals(
-            "battery low (33%)",
-            ScanResourcePolicy.capReason(PowerManager.THERMAL_STATUS_NONE, 33, false, ScanSpeedMode.FAST)
+            "battery low (29%)",
+            ScanResourcePolicy.capReason(PowerManager.THERMAL_STATUS_NONE, 29, false, ScanSpeedMode.FAST)
         )
     }
     @Test fun capReasonExplainsHeatAndPowerSave() {
@@ -92,6 +94,7 @@ class ScanResourcePolicyTest {
     }
     @Test fun capReasonIsNullAtFullCeiling() {
         assertNull(ScanResourcePolicy.capReason(PowerManager.THERMAL_STATUS_NONE, 80, false, ScanSpeedMode.FAST))
+        assertNull(ScanResourcePolicy.capReason(PowerManager.THERMAL_STATUS_NONE, 30, false, ScanSpeedMode.FAST))
         // Eco ceiling is 2, so a cap of 2 is not a reduction.
         assertNull(ScanResourcePolicy.capReason(PowerManager.THERMAL_STATUS_MODERATE, 80, false, ScanSpeedMode.ECO))
     }
