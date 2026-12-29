@@ -429,7 +429,7 @@ private fun DnsSniperXApp(dao: ResolverDao, e2eHistoryDao: com.thisisvista.dnssn
                     }
                 }
                 Text("Discover · Test · Verify", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (isScanning || (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true))) {
+                if (!isCollecting && (isScanning || (scanProgress.isNotBlank() && !message.contains("complete", ignoreCase = true)))) {
                     val parts = scanProgress.split("/")
                     val done = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 0
                     val total = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
@@ -975,7 +975,7 @@ private fun HomeContent(
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Collect DNS Resources", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         ResolverCollector.sources.chunked(2).forEach { sourceRow ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 sourceRow.forEach { source ->
                     Row(
                         modifier = Modifier.weight(1f),
@@ -1002,11 +1002,12 @@ private fun HomeContent(
         Button(
             onClick = { collectionStartCount = count; hasCollectedInSession = true; onCollect(selectedSourceIds.toSet()) },
             enabled = !isCollecting && !isImporting && !isScanning && selectedSourceIds.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().height(52.dp)
         ) {
-            if (isCollecting) {
-                Text("Fetching · ${maxOf(0, count - collectionStartCount)}")
-            } else Text("Collect Public DNS lists")
+            Text(
+                if (isCollecting) "Fetching · ${maxOf(0, count - collectionStartCount)} new" else "Collect Public DNS lists",
+                maxLines = 1, softWrap = false
+            )
         }
         // Fixed-height status line, always present: appearing/disappearing
         // text used to grow the card and shift the whole page (shaking).
@@ -1293,7 +1294,11 @@ private fun HomeContent(
         ) {
             Text("Retry unsuccessful / warnings")
         }
-        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, minLines = 2, maxLines = 3)
+        // Fixed height: collect progress writes into this shared message
+        // and variable 2-3 line wrapping made the page jump while collecting.
+        Box(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+            Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, minLines = 3, maxLines = 3)
+        }
         }
         }
         }
