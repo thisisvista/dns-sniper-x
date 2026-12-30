@@ -125,6 +125,7 @@ jobs:
             fi
             echo "Signing secrets unavailable; building unsigned release APK for CI validation."
           fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export APP_VERSION_NAME="${GITHUB_REF_NAME}"; export APP_VERSION_CODE="$GITHUB_RUN_NUMBER"; fi
           ./gradlew assembleRelease
           APK="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release.apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
